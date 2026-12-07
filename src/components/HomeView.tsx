@@ -9,6 +9,8 @@ import {
   ArrowRight,
   LayoutGrid,
   List,
+  X,
+  ShieldCheck,
 } from "lucide-react";
 import { RetroView } from "../types";
 import ModuleIconBadge from "./ModuleIconBadge";
@@ -18,6 +20,8 @@ interface HomeViewProps {
   onSearchChange: (query: string) => void;
   onSelectView: (view: RetroView, preserveRoutedFiles?: boolean, preset?: string, customPath?: string) => void;
   onSelectPresetPath?: (path: string) => void;
+  selectedCategory?: CategoryFilter;
+  onSelectCategory?: (category: CategoryFilter) => void;
 }
 
 type CategoryFilter = "ALL" | "PDF" | "IMAGE" | "WORD" | "AUDIO" | "VIDEO" | "SIGN";
@@ -493,8 +497,15 @@ export default function HomeView({
   searchQuery,
   onSearchChange,
   onSelectView,
+  selectedCategory: controlledCategory,
+  onSelectCategory,
 }: HomeViewProps) {
-  const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>("ALL");
+  const [internalCategory, setInternalCategory] = useState<CategoryFilter>("ALL");
+  const selectedCategory = controlledCategory ?? internalCategory;
+  const setSelectedCategory = (cat: CategoryFilter) => {
+    setInternalCategory(cat);
+    onSelectCategory?.(cat);
+  };
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   const filteredActions = useMemo(() => {
@@ -526,12 +537,12 @@ export default function HomeView({
       onCopy={(e) => e.preventDefault()}
       onCut={(e) => e.preventDefault()}
     >
-      {/* Row 1: Unified Command Deck (Category Tabs + Search + View Switcher) */}
-      <div className="bg-black border-2 border-zinc-800 rounded-xl p-3 sm:p-4 space-y-3 select-none">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Row 1: Unified Command Deck (Search + View Switcher + Category Tabs) */}
+      <div className="bg-black border-2 border-zinc-800 rounded-2xl sm:rounded-xl p-3 sm:p-4 space-y-3 select-none">
+        <div className="flex flex-col-reverse lg:flex-row lg:items-center justify-between gap-3">
           {/* Category Filter Tabs */}
           <div
-            className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 sm:flex-wrap scrollbar-none -mx-1 px-1 touch-pan-x select-none"
+            className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 lg:pb-0 sm:flex-wrap scrollbar-none -mx-1 px-1 snap-x snap-mandatory touch-pan-x select-none"
             role="tablist"
             aria-label="Tool Categories"
           >
@@ -544,7 +555,7 @@ export default function HomeView({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setSelectedCategory(tab.key)}
-                  className={`whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-mono font-bold uppercase rounded-lg border-2 transition-all duration-200 cursor-pointer active:scale-95 select-none ${
+                  className={`snap-start whitespace-nowrap shrink-0 min-h-[40px] sm:min-h-0 px-3.5 sm:px-3 py-2 sm:py-1.5 text-xs font-mono font-bold uppercase rounded-xl sm:rounded-lg border-2 transition-all duration-200 cursor-pointer active:scale-95 select-none ${
                     isActive
                       ? "bg-white text-black border-white shadow-[2px_2px_0_0_#ffffff]"
                       : "bg-black text-zinc-400 border-zinc-800 hover:border-zinc-600 hover:text-white"
@@ -556,39 +567,80 @@ export default function HomeView({
             })}
           </div>
 
-          {/* Search Input */}
-          <div className="flex items-center gap-2 sm:gap-2.5 w-full lg:w-auto lg:min-w-[360px] xl:min-w-[420px]">
+          {/* Search Input + Grid/List Toggle */}
+          <div className="flex items-center gap-2 w-full lg:w-auto lg:min-w-[380px] xl:min-w-[440px]">
             <div className="relative flex-1">
               <input
-                type="text"
-                placeholder="SEARCH TOOLS (PDF, WORD, EXCEL, KB, SIGN)..."
+                type="search"
+                placeholder="Search tools (PDF, video, MP3, KB...)"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 onCopy={(e) => e.preventDefault()}
-                className="w-full py-2 px-3 pl-8 sm:pl-9 bg-zinc-950 border-2 border-zinc-800 hover:border-zinc-700 text-white rounded-lg text-xs font-mono placeholder:text-zinc-500 focus:outline-none focus:border-white transition-colors"
+                className="w-full min-h-[44px] sm:min-h-[38px] py-2.5 sm:py-2 px-3 pl-9 sm:pl-9 pr-9 bg-zinc-950 border-2 border-zinc-800 hover:border-zinc-700 text-white rounded-xl sm:rounded-lg text-sm sm:text-xs font-mono placeholder:text-zinc-500 focus:outline-none focus:border-white transition-colors"
                 aria-label="Search available tools and file types"
               />
               <Search
-                className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange("")}
+                  aria-label="Clear search"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Grid / List View Mode Toggle */}
+            <div
+              className="flex items-center bg-zinc-950 border-2 border-zinc-800 rounded-xl sm:rounded-lg p-0.5 shrink-0"
+              role="group"
+              aria-label="Layout View"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
+                title="Grid View"
+                className={`w-10 h-10 sm:w-8 sm:h-8 rounded-lg sm:rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                  viewMode === "grid"
+                    ? "bg-white text-black"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                aria-label="List view"
+                aria-pressed={viewMode === "list"}
+                title="List View"
+                className={`w-10 h-10 sm:w-8 sm:h-8 rounded-lg sm:rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                  viewMode === "list"
+                    ? "bg-white text-black"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                <List className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </div>
 
-        {/* Row 2 inside Command Bar: Privacy Status + Count */}
-        <div className="pt-2.5 border-t border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] font-mono select-none">
-          <span
-            className="font-bold text-emerald-400 uppercase flex items-center gap-2 text-[11px]"
-            role="status"
-            aria-label="Local sandbox active"
-          >
-            <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" aria-hidden="true" />
-            <span>DOCUMENTS NEVER LEAVE YOUR DEVICE</span>
+        {/* Row 2 inside Command Bar: Privacy Guarantee + Count */}
+        <div className="pt-2.5 border-t border-zinc-800/80 flex items-center justify-between gap-2 text-[11px] font-mono select-none">
+          <span className="font-semibold text-emerald-400 flex items-center gap-1.5 truncate">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">100% Local · Zero Uploads</span>
           </span>
-          <span className="text-zinc-400 text-[10px] sm:text-[11px] uppercase">
-            SHOWING <strong className="text-white">{filteredActions.length}</strong> OF{" "}
-            {QUICK_ACTIONS.length} TOOLS
+          <span className="text-zinc-400 text-[11px] shrink-0 tabular-nums">
+            <strong className="text-white">{filteredActions.length}</strong> / {QUICK_ACTIONS.length} tools
           </span>
         </div>
       </div>
@@ -597,7 +649,7 @@ export default function HomeView({
       {viewMode === "grid" ? (
         <div
           key={`grid_${selectedCategory}`}
-          className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-4 select-none"
+          className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 select-none"
         >
           {filteredActions.map((action, idx) => {
             return (
@@ -611,25 +663,26 @@ export default function HomeView({
                   animationDelay: `${Math.min(idx * 8, 80)}ms`,
                 }}
                 aria-label={`Open ${action.title}`}
-                className="module-card-interactive animate-card-enter bg-black border-2 border-zinc-800 rounded-xl p-3 sm:p-4 md:p-5 hover:border-white flex flex-col justify-between group cursor-pointer hover:bg-zinc-950 no-underline text-inherit shadow-[2px_2px_0_0_#27272a] hover:shadow-[3px_3px_0_0_#ffffff] active:scale-[0.98] select-none"
+                className="module-card-interactive animate-card-enter bg-black border-2 border-zinc-800 rounded-2xl sm:rounded-xl p-3.5 sm:p-4 md:p-5 hover:border-white flex flex-col justify-between group cursor-pointer hover:bg-zinc-950 no-underline text-inherit shadow-[2px_2px_0_0_#27272a] hover:shadow-[3px_3px_0_0_#ffffff] active:scale-[0.98] select-none"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3.5">
                     <ModuleIconBadge view={action.view} size="md" />
                   </div>
-                  <h3 className="font-sans font-bold text-xs sm:text-base tracking-tight text-white mb-1 sm:mb-1.5 transition-colors duration-150 line-clamp-2 min-h-[2rem] sm:min-h-0 select-none">
+                  <h3 className="font-sans font-bold text-[13px] sm:text-base tracking-tight text-white mb-1.5 leading-snug transition-colors duration-150 line-clamp-2 min-h-[2.25rem] sm:min-h-0 select-none">
                     {action.title}
                   </h3>
-                  <p className="text-[10px] sm:text-xs text-zinc-400 font-mono leading-tight sm:leading-snug mb-3 sm:mb-4 line-clamp-2 sm:line-clamp-3 select-none">
+                  <p className="text-[11px] sm:text-xs text-zinc-400 font-mono leading-relaxed sm:leading-snug mb-3.5 sm:mb-4 line-clamp-2 sm:line-clamp-3 select-none">
                     {action.desc}
                   </p>
                 </div>
 
                 {/* Action Button */}
-                <div className="w-full text-center py-2 sm:py-2.5 px-2 bg-white text-black group-hover:bg-zinc-200 text-[10px] sm:text-xs font-mono font-bold uppercase border-2 border-white transition-all duration-150 flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg shadow-[1px_1px_0_0_#ffffff] sm:shadow-[2px_2px_0_0_#ffffff] select-none">
-                  <span>OPEN TOOL</span>
+                <div className="w-full min-h-[38px] sm:min-h-0 text-center py-2 sm:py-2.5 px-2 bg-white text-black group-hover:bg-zinc-200 text-[11px] sm:text-xs font-mono font-bold uppercase border-2 border-white transition-all duration-150 flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg shadow-[1px_1px_0_0_#ffffff] sm:shadow-[2px_2px_0_0_#ffffff] select-none">
+                  <span>OPEN</span>
+                  <span className="hidden sm:inline">TOOL</span>
                   <ArrowRight
-                    className="w-3 h-3 sm:w-3.5 sm:h-3.5 transition-transform duration-150 group-hover:translate-x-1 shrink-0"
+                    className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-1 shrink-0"
                     aria-hidden="true"
                   />
                 </div>
@@ -638,7 +691,7 @@ export default function HomeView({
           })}
         </div>
       ) : (
-        <div key={`list_${selectedCategory}`} className="flex flex-col gap-2 sm:gap-2.5 select-none">
+        <div key={`list_${selectedCategory}`} className="flex flex-col gap-2.5 select-none">
           {filteredActions.map((action, idx) => {
             return (
               <a
@@ -651,28 +704,28 @@ export default function HomeView({
                   animationDelay: `${Math.min(idx * 6, 60)}ms`,
                 }}
                 aria-label={`Open ${action.title}`}
-                className="module-card-interactive animate-card-enter bg-black border-2 border-zinc-800 rounded-xl p-3 sm:p-3.5 hover:border-white flex items-center justify-between gap-3 group cursor-pointer hover:bg-zinc-950 no-underline text-inherit shadow-[2px_2px_0_0_#27272a] hover:shadow-[3px_3px_0_0_#ffffff] active:scale-[0.99] select-none"
+                className="module-card-interactive animate-card-enter min-h-[64px] bg-black border-2 border-zinc-800 rounded-2xl sm:rounded-xl p-3.5 hover:border-white flex items-center justify-between gap-3 group cursor-pointer hover:bg-zinc-950 no-underline text-inherit shadow-[2px_2px_0_0_#27272a] hover:shadow-[3px_3px_0_0_#ffffff] active:scale-[0.99] select-none"
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <ModuleIconBadge view={action.view} size="md" />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <h3 className="font-sans font-bold text-xs sm:text-sm md:text-base tracking-tight text-white truncate select-none">
+                      <h3 className="font-sans font-bold text-sm md:text-base tracking-tight text-white truncate select-none">
                         {action.title}
                       </h3>
-                      <span className="hidden sm:inline-block text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800 select-none">
-                        {action.tag}
+                      <span className="hidden sm:inline-block text-[10px] font-mono text-zinc-500 shrink-0 select-none">
+                        · {action.tag}
                       </span>
                     </div>
-                    <p className="text-[10px] sm:text-xs text-zinc-400 font-mono truncate max-w-xs sm:max-w-md md:max-w-xl select-none">
+                    <p className="text-xs text-zinc-400 font-mono truncate mt-0.5 select-none">
                       {action.desc}
                     </p>
                   </div>
                 </div>
 
-                <div className="shrink-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-white text-black text-[10px] sm:text-xs font-mono font-bold uppercase rounded-lg border-2 border-white shadow-[1px_1px_0_0_#ffffff] select-none">
-                  <span>OPEN TOOL</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                <div className="shrink-0 min-h-[38px] flex items-center gap-1.5 px-3 py-2 bg-white text-black text-[11px] sm:text-xs font-mono font-bold uppercase rounded-xl sm:rounded-lg border-2 border-white shadow-[1px_1px_0_0_#ffffff] select-none">
+                  <span className="hidden sm:inline">OPEN TOOL</span>
+                  <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 group-hover:translate-x-0.5 transition-transform" />
                 </div>
               </a>
             );
@@ -681,8 +734,18 @@ export default function HomeView({
       )}
 
       {filteredActions.length === 0 && (
-        <div className="p-8 text-center border-2 border-dashed border-zinc-800 rounded-xl font-mono text-xs text-zinc-400 select-none">
-          NO TOOLS MATCH SEARCH QUERY: "{searchQuery.toUpperCase()}"
+        <div className="p-8 text-center border-2 border-dashed border-zinc-800 rounded-2xl font-mono text-xs text-zinc-400 space-y-3 select-none">
+          <p>NO TOOLS MATCH "{searchQuery.toUpperCase()}"</p>
+          <button
+            type="button"
+            onClick={() => {
+              onSearchChange("");
+              setSelectedCategory("ALL");
+            }}
+            className="px-4 py-2 bg-white text-black rounded-lg font-bold uppercase text-xs cursor-pointer"
+          >
+            Reset Filters
+          </button>
         </div>
       )}
     </section>

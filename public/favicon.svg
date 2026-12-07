@@ -1,6 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
-  <rect width="512" height="512" fill="#000000" rx="64"/>
-  <rect x="24" y="24" width="464" height="464" fill="none" stroke="#10b981" stroke-width="16" rx="48"/>
-  <path d="M128 384 V128 L256 264 L384 128 V384" fill="none" stroke="#10b981" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="256" cy="384" r="20" fill="#10b981" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="mt-bg" x1="48" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1A1A1F" />
+      <stop offset="52%" stop-color="#0B0B0E" />
+      <stop offset="100%" stop-color="#040406" />
+    </linearGradient>
+    <linearGradient id="mt-rim" x1="32" y1="32" x2="480" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAF7F0" stop-opacity="0.22" />
+      <stop offset="45%" stop-color="#3F3F46" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.32" />
+    </linearGradient>
+    <linearGradient id="mt-ivory" x1="108" y1="120" x2="260" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAF7F0" />
+      <stop offset="100%" stop-color="#DFDCD3" />
+    </linearGradient>
+    <linearGradient id="mt-emerald" x1="256" y1="298" x2="404" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="55%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#34D399" />
+    </linearGradient>
+  </defs>
+
+  <!-- Machined Obsidian Chassis -->
+  <rect x="12" y="12" width="488" height="488" rx="112" fill="url(#mt-bg)" />
+  <rect x="14" y="14" width="484" height="484" rx="110" stroke="url(#mt-rim)" stroke-width="4" />
+
+  <!-- Subtle Precision Inner Frame -->
+  <rect x="38" y="38" width="436" height="436" rx="88" stroke="#27272A" stroke-width="2" stroke-opacity="0.85" />
+
+  <!-- Left Ivory Folded-File Blade (Chamfered Top-Left) -->
+  <path
+    d="M108 158 L146 120 L184 120 L256 208 L256 296 L172 194 L172 392 L108 392 Z"
+    fill="url(#mt-ivory)"
+  />
+
+  <!-- Emerald Transcode Diagonal Vector -->
+  <path
+    d="M256 208 L330 120 L404 120 L256 296 Z"
+    fill="url(#mt-emerald)"
+  />
+
+  <!-- Right Ivory Output Pillar (Precision Diagonal Seam + Bottom-Right Chamfer) -->
+  <path
+    d="M340 214 L404 138 L404 354 L366 392 L340 392 Z"
+    fill="url(#mt-ivory)"
+  />
+
+  <!-- Center Emerald Calibration Prism -->
+  <path
+    d="M256 320 L292 356 L256 392 L220 356 Z"
+    fill="url(#mt-emerald)"
+  />
 </svg>

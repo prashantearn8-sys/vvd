@@ -16,7 +16,7 @@ import { RetroView } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import ModuleIconBadge from "./ModuleIconBadge";
-import PWAInstallButton from "./PWAInstallButton";
+import BrandLogo from "./BrandLogo";
 
 interface HeaderNavProps {
   currentView: RetroView;
@@ -295,6 +295,7 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
     signOutUser,
   } = useAuth();
   const [isNavOpen, setIsNavOpen] = useState<boolean>(false);
+  const [mobileMenuCat, setMobileMenuCat] = useState<"ALL" | "VIDEO" | "AUDIO" | "IMAGE" | "PDF" | "WORD" | "SIGN">("ALL");
   const [isAccountOpen, setIsAccountOpen] = useState<boolean>(false);
   const [avatarError, setAvatarError] = useState<boolean>(false);
   const suppressHoverRef = useRef<boolean>(false);
@@ -418,10 +419,10 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
     >
       {/* ALWAYS VISIBLE STICKY SITE HEADER */}
       <header
-        className="border-b-2 border-black bg-black/95 backdrop-blur-md py-2 sm:py-2.5 px-3 sm:px-5 lg:px-8 shrink-0 shadow-md relative z-20 select-none"
+        className="border-b-2 border-black bg-black/95 backdrop-blur-md pt-safe py-2 sm:py-2.5 px-3 sm:px-5 lg:px-8 shrink-0 shadow-md relative z-20 select-none"
         id="site-header"
       >
-        <div className="w-full flex items-center justify-between gap-3 sm:gap-4">
+        <div className="w-full flex items-center justify-between gap-2.5 sm:gap-4">
           <a
             href="/"
             draggable={false}
@@ -431,39 +432,42 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
               closeMenu();
               onSelectView("home");
             }}
-            className="cursor-pointer text-left hover:opacity-85 transition-opacity block no-underline min-w-0 select-none"
+            className="group cursor-pointer text-left hover:opacity-90 transition-opacity flex items-center gap-2.5 sm:gap-3 no-underline min-w-0 select-none"
             title="MONO-TRANSCODER — Return to Home System Deck"
             aria-label="MONO-TRANSCODER — Return to Home System Deck"
           >
-            {isHome ? (
-              <h1 className="text-lg xs:text-xl sm:text-2xl font-extrabold uppercase tracking-tight sm:tracking-tighter font-sans leading-none text-white truncate select-none">
-                MONO-TRANSCODER
-              </h1>
-            ) : (
-              <span className="text-lg xs:text-xl sm:text-2xl font-extrabold uppercase tracking-tight sm:tracking-tighter font-sans leading-none text-white block truncate select-none">
-                MONO-TRANSCODER
-              </span>
-            )}
-            <p className="text-[9px] xs:text-[10px] sm:text-[11px] text-zinc-400 font-mono mt-0.5 uppercase tracking-tight sm:tracking-normal truncate max-w-[210px] xs:max-w-[280px] sm:max-w-none select-none">
-              100% Private File Converter &amp; Compressor // Zero Uploads
-            </p>
+            <BrandLogo
+              size={38}
+              className="w-9 h-9 transition-transform duration-200 group-hover:scale-[1.04]"
+            />
+            <div className="min-w-0">
+              {isHome ? (
+                <h1 className="text-base xs:text-lg sm:text-2xl font-extrabold uppercase tracking-tight sm:tracking-tighter font-sans leading-none text-white truncate select-none">
+                  MONO-TRANSCODER
+                </h1>
+              ) : (
+                <span className="text-base xs:text-lg sm:text-2xl font-extrabold uppercase tracking-tight sm:tracking-tighter font-sans leading-none text-white block truncate select-none">
+                  MONO-TRANSCODER
+                </span>
+              )}
+              <p className="text-[10px] sm:text-[11px] text-zinc-400 font-mono mt-0.5 truncate max-w-[175px] xs:max-w-[230px] sm:max-w-none select-none">
+                Private Local Converter · Zero Uploads
+              </p>
+            </div>
           </a>
 
-          {/* Header Action Controls (Install App, Theme Toggle, Sign-In / Google Profile Photo, 3-Line Menu) */}
+          {/* Header Action Controls (Theme Toggle, Sign-In / Google Profile Photo, 3-Line Menu) */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* 0. In-App PWA Download / Install Button */}
-            <PWAInstallButton />
-
-            {/* 1. Light / Dark Theme Toggle Button (Animated Dual-Icon Morph) */}
+            {/* 1. Light / Dark Theme Toggle Button (Crisp Dual-Icon Morph) */}
             <button
               type="button"
               onClick={(e) => toggleTheme(e)}
               aria-label={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
               title={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
-              className="w-8 h-8 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-700 hover:border-zinc-500 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden"
+              className="w-10 h-10 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-700 hover:border-zinc-500 rounded-xl sm:rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden"
             >
               <span
-                className={`absolute inset-0 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                className={`absolute inset-0 flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   theme === "dark"
                     ? "opacity-100 rotate-0 scale-100"
                     : "opacity-0 -rotate-90 scale-50 pointer-events-none"
@@ -472,7 +476,7 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                 <Moon className="w-4 h-4 text-indigo-400" />
               </span>
               <span
-                className={`absolute inset-0 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                className={`absolute inset-0 flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   theme === "light"
                     ? "opacity-100 rotate-0 scale-100"
                     : "opacity-0 rotate-90 scale-50 pointer-events-none"
@@ -492,7 +496,7 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                   disabled={!isAuthReady || isSigningIn}
                   aria-label="Sign in with Google"
                   title="Sign in with Google"
-                  className="w-8 h-8 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-700 hover:border-zinc-500 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden disabled:opacity-60"
+                  className="w-10 h-10 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-700 hover:border-zinc-500 rounded-xl sm:rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden disabled:opacity-60"
                 >
                   <UserIcon className="w-4 h-4 text-zinc-200" />
                 </button>
@@ -507,7 +511,7 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                     aria-expanded={isAccountOpen}
                     aria-label="Open account menu"
                     title={`Signed in as ${displayName}`}
-                    className="w-8 h-8 sm:w-9 sm:h-9 p-0 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-700 hover:border-zinc-400 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden"
+                    className="w-10 h-10 sm:w-9 sm:h-9 p-0 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-700 hover:border-zinc-400 rounded-xl sm:rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden"
                   >
                     {avatarUrl && !avatarError ? (
                       <img
@@ -582,7 +586,7 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                 aria-controls="tools-navigation"
                 aria-label={isNavOpen ? "Hide Tool Navigation" : "Show Tool Navigation"}
                 title={isNavOpen ? "Close Tool Navigation (Esc)" : "Open Tool Navigation"}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] border active:scale-95 relative overflow-hidden ${
+                className={`w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] border active:scale-95 relative overflow-hidden ${
                   isNavOpen
                     ? "bg-red-600 hover:bg-red-500 border-red-500 text-white"
                     : "bg-zinc-900 hover:bg-zinc-800 border-zinc-700 hover:border-zinc-500 text-white"
@@ -627,83 +631,88 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
             id="tools-navigation"
             aria-label="Tool Navigation"
             aria-hidden={!isNavOpen}
-            className="border-b-2 border-black bg-zinc-950/98 backdrop-blur-md py-4 px-3 sm:px-5 lg:px-8 shadow-2xl max-h-[calc(100dvh-52px)] overflow-y-auto overscroll-contain"
+            className="border-b-2 border-black bg-zinc-950/98 backdrop-blur-md py-3 sm:py-4 px-3 sm:px-5 lg:px-8 shadow-2xl max-h-[calc(100dvh-58px)] overflow-y-auto overscroll-contain"
           >
-            <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 sm:gap-4 pb-2 items-start">
-              {(
-                [
-                  {
-                    key: "PDF" as const,
-                    title: "PDF TOOLS",
-                  },
-                  {
-                    key: "WORD" as const,
-                    title: "WORD & OFFICE",
-                  },
-                  {
-                    key: "IMAGE" as const,
-                    title: "IMAGE TOOLS",
-                  },
-                  {
-                    key: "AUDIO" as const,
-                    title: "AUDIO TOOLS",
-                  },
-                  {
-                    key: "VIDEO" as const,
-                    title: "VIDEO TOOLS",
-                  },
-                  {
-                    key: "SIGN" as const,
-                    title: "SIGN & SECURITY",
-                  },
-                ]
-              ).map((group) => {
-                const groupItems = NAV_ITEMS.filter((i) => i.category === group.key);
+            {/* Mobile-only category quick filter inside drawer so users don't scroll 6 stacked groups */}
+            <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto scrollbar-none pb-3 mb-3 border-b border-zinc-800/80 snap-x">
+              {(["ALL", "VIDEO", "AUDIO", "IMAGE", "PDF", "WORD", "SIGN"] as const).map((cat) => {
+                const active = mobileMenuCat === cat;
                 return (
-                  <div
-                    key={group.key}
-                    className="flex flex-col gap-2 bg-black/40 border border-zinc-800/80 rounded-xl p-3"
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setMobileMenuCat(cat)}
+                    className={`snap-start whitespace-nowrap shrink-0 min-h-[38px] px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold uppercase border cursor-pointer transition-colors ${
+                      active
+                        ? "bg-white text-black border-white"
+                        : "bg-black text-zinc-400 border-zinc-800 hover:text-white"
+                    }`}
                   >
-                    <div className="flex items-center justify-between pb-2 border-b border-zinc-800 px-1">
-                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-200">
-                        {group.title}
-                      </span>
-                      <span className="text-[10px] font-mono text-zinc-500">
-                        ({groupItems.length})
-                      </span>
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      {groupItems.map((item) => {
-                        const isActive =
-                          currentView === item.view ||
-                          currentView === `${item.view}_download`;
-                        return (
-                          <a
-                            key={item.view}
-                            href={item.path}
-                            tabIndex={isNavOpen ? 0 : -1}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              closeMenu();
-                              onSelectView(item.view);
-                            }}
-                            aria-current={isActive ? "page" : undefined}
-                            aria-label={`Open ${item.title} tool`}
-                            className={`group min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold border transition-all duration-200 cursor-pointer no-underline flex items-center gap-2.5 hover:translate-x-0.5 active:scale-[0.98] ${
-                              isActive
-                                ? "bg-white text-black border-white shadow-[1px_1px_0_0_#ffffff]"
-                                : "bg-black text-zinc-100 border-zinc-800 hover:border-white hover:bg-zinc-900"
-                            }`}
-                          >
-                            <ModuleIconBadge view={item.view} size="sm" />
-                            <span className="truncate">{item.title}</span>
-                          </a>
-                        );
-                      })}
-                    </div>
-                  </div>
+                    {cat}
+                  </button>
                 );
               })}
+            </div>
+
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 sm:gap-4 pb-20 sm:pb-2 items-start">
+              {(
+                [
+                  { key: "VIDEO" as const, title: "VIDEO TOOLS" },
+                  { key: "AUDIO" as const, title: "AUDIO TOOLS" },
+                  { key: "IMAGE" as const, title: "IMAGE TOOLS" },
+                  { key: "PDF" as const, title: "PDF TOOLS" },
+                  { key: "WORD" as const, title: "WORD & OFFICE" },
+                  { key: "SIGN" as const, title: "SIGN & SECURITY" },
+                ]
+              )
+                .filter((g) => mobileMenuCat === "ALL" || mobileMenuCat === g.key)
+                .map((group) => {
+                  const groupItems = NAV_ITEMS.filter((i) => i.category === group.key);
+                  return (
+                    <div
+                      key={group.key}
+                      className="flex flex-col gap-2 bg-black/40 border border-zinc-800/80 rounded-xl p-3"
+                    >
+                      <div className="flex items-center justify-between pb-2 border-b border-zinc-800 px-1">
+                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-200">
+                          {group.title}
+                        </span>
+                        <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                          ({groupItems.length})
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-1.5">
+                        {groupItems.map((item) => {
+                          const isActive =
+                            currentView === item.view ||
+                            currentView === `${item.view}_download`;
+                          return (
+                            <a
+                              key={item.view}
+                              href={item.path}
+                              tabIndex={isNavOpen ? 0 : -1}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                closeMenu();
+                                onSelectView(item.view);
+                              }}
+                              aria-current={isActive ? "page" : undefined}
+                              aria-label={`Open ${item.title} tool`}
+                              className={`group min-h-[44px] sm:min-h-[38px] px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-mono font-bold border transition-all duration-200 cursor-pointer no-underline flex items-center gap-2.5 hover:translate-x-0.5 active:scale-[0.98] ${
+                                isActive
+                                  ? "bg-white text-black border-white shadow-[1px_1px_0_0_#ffffff]"
+                                  : "bg-black text-zinc-100 border-zinc-800 hover:border-white hover:bg-zinc-900"
+                              }`}
+                            >
+                              <ModuleIconBadge view={item.view} size="sm" />
+                              <span className="truncate">{item.title}</span>
+                            </a>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           </nav>
         </div>

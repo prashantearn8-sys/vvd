@@ -118,8 +118,22 @@ button:active:not(:disabled) {
   transform: scale(0.97);
 }
 
+html,
+body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
 button, a, input, select {
   touch-action: manipulation;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
 }
 
 input,
@@ -687,150 +701,257 @@ html.light #footer-coffee-link.footer-link-active {
 }
 
 /* ============================================================================
-   CELESTIAL SUNRISE (DARK -> LIGHT) & COSMIC NIGHTFALL (LIGHT -> DARK) FX
+   SUBTLE CELESTIAL THEME TRANSITION — GENTLE STAR-GAZING (DARK) & SOFT SUN (LIGHT)
+   Lightweight, translucent, zero opaque curtains — UI stays visible throughout
    ============================================================================ */
 
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
+/* Smooth, clean color transition on the real UI while celestial accent shimmers */
+html.theme-celestial-fade,
+html.theme-celestial-fade body,
+html.theme-celestial-fade #application-root,
+html.theme-celestial-fade header,
+html.theme-celestial-fade footer,
+html.theme-celestial-fade main,
+html.theme-celestial-fade section,
+html.theme-celestial-fade nav,
+html.theme-celestial-fade a,
+html.theme-celestial-fade button,
+html.theme-celestial-fade input {
+  transition:
+    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
-::view-transition-old(root) {
-  z-index: 1;
+.celestial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  pointer-events: none;
+  overflow: hidden;
+  contain: layout style paint;
+  transform: translateZ(0);
 }
 
-::view-transition-new(root) {
-  z-index: 9999;
+/* --- DARK THEME: SUBTLE STAR-GAZING ACCENT --- */
+.celestial-night-tint {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at var(--cx) var(--cy),
+    rgba(99, 102, 241, 0.14) 0%,
+    rgba(15, 23, 42, 0.18) 38%,
+    rgba(2, 6, 23, 0.06) 75%,
+    transparent 100%
+  );
+  will-change: opacity;
+  animation: celestial-soft-wash 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes celestial-wash-fade {
+.celestial-moon-glow {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 220px;
+  height: 220px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(224, 242, 254, 0.42) 0%,
+    rgba(129, 140, 248, 0.2) 38%,
+    transparent 72%
+  );
+  will-change: transform, opacity;
+  animation: celestial-origin-bloom 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.celestial-star-dot {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform, opacity;
+  animation: celestial-star-twinkle var(--dur, 520ms) ease-in-out var(--delay, 0ms) forwards;
+}
+
+.celestial-star-sparkle {
+  position: absolute;
+  will-change: transform, opacity;
+  animation: celestial-sparkle-pop var(--dur, 540ms) cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms) forwards;
+}
+
+.celestial-shooting-star {
+  position: absolute;
+  height: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(186, 230, 253, 0.55) 60%,
+    rgba(255, 255, 255, 0.9) 100%
+  );
+  box-shadow: 0 0 6px rgba(186, 230, 253, 0.65);
+  transform-origin: right center;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: celestial-meteor 460ms cubic-bezier(0.16, 1, 0.3, 1) 80ms forwards;
+}
+
+/* --- LIGHT THEME: SOFT RADIATING SUNLIGHT ACCENT --- */
+.celestial-sun-tint {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at var(--cx) var(--cy),
+    rgba(254, 243, 199, 0.42) 0%,
+    rgba(253, 224, 71, 0.18) 28%,
+    rgba(251, 191, 36, 0.06) 58%,
+    transparent 85%
+  );
+  will-change: opacity;
+  animation: celestial-soft-wash 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.celestial-sun-rays {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 560px;
+  height: 560px;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(251, 191, 36, 0.28) 0deg 8deg,
+    rgba(251, 191, 36, 0) 8deg 30deg
+  );
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.4) 36%, transparent 70%);
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.4) 36%, transparent 70%);
+  will-change: transform, opacity;
+  animation: celestial-sunrays-gentle 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.celestial-sun-core {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 240px;
+  height: 240px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.85) 0%,
+    rgba(254, 240, 138, 0.55) 32%,
+    rgba(251, 191, 36, 0.18) 60%,
+    transparent 78%
+  );
+  will-change: transform, opacity;
+  animation: celestial-origin-bloom 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.celestial-sun-ring {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 140px;
+  height: 140px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(245, 158, 11, 0.45);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.28);
+  will-change: transform, opacity;
+  animation: celestial-sun-ring-expand 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes celestial-soft-wash {
   0% {
     opacity: 0;
-  }
-  28% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-.animate-celestial-wash {
-  animation: celestial-wash-fade 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes solar-corona-spin {
-  0% {
-    opacity: 0;
-    transform: translate3d(-50%, -50%, 0) scale3d(0.2, 0.2, 1) rotate(-18deg);
-  }
-  30% {
-    opacity: 0.92;
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-50%, -50%, 0) scale3d(1.5, 1.5, 1) rotate(20deg);
-  }
-}
-
-.animate-solar-corona {
-  animation: solar-corona-spin 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes solar-mote-fly {
-  0% {
-    opacity: 0;
-    transform: translate3d(-50%, -50%, 0) scale3d(0.3, 0.3, 1);
-  }
-  28% {
-    opacity: 1;
-    transform: translate3d(calc(var(--mote-tx) * 0.4), calc(var(--mote-ty) * 0.4), 0) scale3d(1.15, 1.15, 1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--mote-tx), var(--mote-ty), 0) scale3d(0.2, 0.2, 1);
-  }
-}
-
-.animate-solar-mote {
-  animation: solar-mote-fly 640ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes lunar-halo-expand {
-  0% {
-    opacity: 0.9;
-    transform: translate3d(-50%, -50%, 0) scale3d(0.3, 0.3, 1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-50%, -50%, 0) scale3d(12, 12, 1);
-  }
-}
-
-.animate-lunar-halo {
-  animation: lunar-halo-expand 640ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes nightfall-star-twinkle {
-  0% {
-    opacity: 0;
-    transform: scale3d(0.2, 0.2, 1);
-  }
-  35% {
-    opacity: 1;
-    transform: scale3d(1.3, 1.3, 1);
-  }
-  70% {
-    opacity: 0.85;
-    transform: scale3d(1, 1, 1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale3d(0.1, 0.1, 1);
-  }
-}
-
-.animate-nightfall-star {
-  animation: nightfall-star-twinkle 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes shooting-star-streak {
-  0% {
-    opacity: 0;
-    transform: rotate(-32deg) translate3d(60px, 0, 0) scaleX(0.25);
   }
   25% {
     opacity: 1;
-    transform: rotate(-32deg) translate3d(0, 0, 0) scaleX(1);
   }
   100% {
     opacity: 0;
-    transform: rotate(-32deg) translate3d(-360px, 0, 0) scaleX(0.35);
   }
 }
 
-.animate-shooting-star {
-  animation: shooting-star-streak 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+@keyframes celestial-origin-bloom {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  28% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.85);
+  }
 }
 
-/* Only suppress color/background transitions during the 1-frame View Transition snapshot */
-html.vt-no-color-transitions *,
-html.vt-no-color-transitions *::before,
-html.vt-no-color-transitions *::after {
-  transition-property: transform, opacity !important;
+@keyframes celestial-star-twinkle {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  35% {
+    opacity: 0.85;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
 }
 
-/* Fallback smooth fade for browsers without View Transitions API */
-html.theme-smooth-fade,
-html.theme-smooth-fade body,
-html.theme-smooth-fade #application-root {
-  transition:
-    background-color 450ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 450ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+@keyframes celestial-sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-20deg);
+  }
+  35% {
+    opacity: 0.8;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.4) rotate(25deg);
+  }
 }
 
+@keyframes celestial-meteor {
+  0% {
+    opacity: 0;
+    transform: rotate(26deg) translate3d(-70px, 0, 0) scaleX(0.4);
+  }
+  28% {
+    opacity: 0.85;
+    transform: rotate(26deg) translate3d(20px, 0, 0) scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(26deg) translate3d(190px, 0, 0) scaleX(0.6);
+  }
+}
 
+@keyframes celestial-sunrays-gentle {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.45) rotate(-8deg);
+  }
+  30% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(1) rotate(4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.2) rotate(14deg);
+  }
+}
 
-
-
+@keyframes celestial-sun-ring-expand {
+  0% {
+    opacity: 0.75;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.8);
+  }
+}

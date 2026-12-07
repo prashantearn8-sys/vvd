@@ -11,6 +11,8 @@ export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
 }
 
+export type InstallPromptResult = "accepted" | "dismissed" | "unavailable";
+
 declare global {
   interface Window {
     __deferredPWAInstallPrompt?: BeforeInstallPromptEvent | null;
@@ -23,23 +25,36 @@ export function usePWAInstall() {
   );
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
   const [isIOS, setIsIOS] = useState<boolean>(false);
+  const [isMacSafari, setIsMacSafari] = useState<boolean>(false);
+  const [isFirefox, setIsFirefox] = useState<boolean>(false);
   const [isInIframe, setIsInIframe] = useState<boolean>(false);
 
   useEffect(() => {
     const checkStandalone = () => {
       const standalone =
         window.matchMedia("(display-mode: standalone)").matches ||
+        window.matchMedia("(display-mode: window-controls-overlay)").matches ||
         (window.navigator as unknown as { standalone?: boolean }).standalone === true;
       setIsInstalled(standalone);
     };
 
     checkStandalone();
 
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice =
-      /iphone|ipad|ipod/.test(userAgent) ||
-      (userAgent.includes("mac") && "ontouchend" in document);
-    setIsIOS(isIOSDevice);
+    const ua = window.navigator.userAgent;
+    const uaLower = ua.toLowerCase();
+    const iosDevice =
+      /iphone|ipad|ipod/.test(uaLower) ||
+      (uaLower.includes("mac") && "ontouchend" in document);
+    const macSafari =
+      !iosDevice &&
+      /macintosh/.test(uaLower) &&
+      /safari/.test(uaLower) &&
+      !/chrome|chromium|crios|edg|opr|brave/.test(uaLower);
+    const firefoxBrowser = /firefox|fxios/.test(uaLower);
+
+    setIsIOS(iosDevice);
+    setIsMacSafari(macSafari);
+    setIsFirefox(firefoxBrowser);
 
     try {
       setIsInIframe(window.self !== window.top);
@@ -47,9 +62,14 @@ export function usePWAInstall() {
       setIsInIframe(true);
     }
 
-    if (window.__deferredPWAInstallPrompt) {
-      setDeferredPrompt(window.__deferredPWAInstallPrompt);
-    }
+    // Sync any prompt event captured before React mounted (from inline script in index.html)
+    const syncGlobalPrompt = () => {
+      if (window.__deferredPWAInstallPrompt) {
+        setDeferredPrompt(window.__deferredPWAInstallPrompt);
+      }
+    };
+
+    syncGlobalPrompt();
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -72,38 +92,54 @@ export function usePWAInstall() {
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("pwa-prompt-available", syncGlobalPrompt);
     window.addEventListener("appinstalled", handleAppInstalled);
+    window.addEventListener("pwa-app-installed", handleAppInstalled);
     displayModeQuery.addEventListener?.("change", handleDisplayModeChange);
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("pwa-prompt-available", syncGlobalPrompt);
       window.removeEventListener("appinstalled", handleAppInstalled);
+      window.removeEventListener("pwa-app-installed", handleAppInstalled);
       displayModeQuery.removeEventListener?.("change", handleDisplayModeChange);
     };
   }, []);
 
-  const install = useCallback(async (): Promise<boolean> => {
+  const install = useCallback(async (): Promise<InstallPromptResult> => {
     const activePrompt = deferredPrompt || window.__deferredPWAInstallPrompt;
-    if (!activePrompt) return false;
+    if (!activePrompt) return "unavailable";
+
+    // Clear reference before/after prompt since BeforeInstallPromptEvent is single-use
     try {
       await activePrompt.prompt();
       const { outcome } = await activePrompt.userChoice;
+      setDeferredPrompt(null);
+      window.__deferredPWAInstallPrompt = null;
+
       if (outcome === "accepted") {
         setIsInstalled(true);
-        setDeferredPrompt(null);
-        window.__deferredPWAInstallPrompt = null;
-        return true;
+        return "accepted";
       }
-      return false;
+      return "dismissed";
     } catch {
-      return false;
+      setDeferredPrompt(null);
+      window.__deferredPWAInstallPrompt = null;
+      return "unavailable";
     }
   }, [deferredPrompt]);
 
+  const hasPrompt = !!(
+    deferredPrompt ||
+    (typeof window !== "undefined" && window.__deferredPWAInstallPrompt)
+  );
+
   return {
-    isInstallable: !!deferredPrompt,
+    isInstallable: hasPrompt,
     isInstalled,
     isIOS,
+    isMacSafari,
+    isFirefox,
     isInIframe,
     install,
   };

@@ -4,13 +4,16 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
-import { X, Mail, Copy, Check } from "lucide-react";
+import { X, Mail, Copy, Check, ArrowLeft } from "lucide-react";
 import { RetroView } from "./types";
 import HeaderNav from "./components/HeaderNav";
 import GlobalDropOverlay from "./components/GlobalDropOverlay";
 import PasswordModal from "./components/PasswordModal";
 import Helmet from "./components/Helmet";
 import OfflineIndicator from "./components/OfflineIndicator";
+import BrandLogo from "./components/BrandLogo";
+import PWAInstallButton from "./components/PWAInstallButton";
+import MobileBottomNav, { ToolCategoryFilter } from "./components/MobileBottomNav";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
 import { FileDropProvider } from "./context/FileDropContext";
@@ -107,6 +110,7 @@ export default function App() {
     typeof window !== "undefined" ? resolvePresetFromPath(window.location.pathname) : undefined
   );
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [homeCategory, setHomeCategory] = useState<ToolCategoryFilter>("ALL");
   const [routedFiles, setRoutedFiles] = useState<File[] | null>(null);
   const [isContactOpen, setIsContactOpen] = useState<boolean>(false);
   const [copiedEmail, setCopiedEmail] = useState<boolean>(false);
@@ -227,13 +231,27 @@ export default function App() {
               <HeaderNav currentView={currentView} onSelectView={handleSelectView} />
               <GlobalDropOverlay currentView={currentView} onSelectView={handleSelectView} />
 
-              <main className="flex-1 w-full px-3 sm:px-5 lg:px-8 py-4 sm:py-6">
+              <main className="flex-1 w-full px-3 sm:px-5 lg:px-8 py-3.5 sm:py-6">
+                {currentView !== "home" && currentView !== "not_found" && (
+                  <div className="md:hidden mb-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectView("home")}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono font-bold text-zinc-200 hover:text-white active:scale-95 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>All Tools</span>
+                    </button>
+                  </div>
+                )}
                 <Suspense fallback={null}>
                   {currentView === "home" && (
                     <HomeView
                       searchQuery={searchQuery}
                       onSearchChange={setSearchQuery}
                       onSelectView={handleSelectView}
+                      selectedCategory={homeCategory}
+                      onSelectCategory={setHomeCategory}
                     />
                   )}
 
@@ -575,13 +593,15 @@ export default function App() {
                 id="application-footer"
                 onCopy={(e) => e.preventDefault()}
                 onCut={(e) => e.preventDefault()}
-                className="border-t border-zinc-800/80 py-5 px-3 sm:px-5 lg:px-8 mt-auto bg-black select-none"
+                className="border-t border-zinc-800/80 pt-5 pb-24 md:py-5 px-3 sm:px-5 lg:px-8 mt-auto bg-black select-none"
               >
                 <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] font-mono text-zinc-400 select-none">
-                  <div>
-                    MONO-TRANSCODER //YOUR DOCUMENTS &amp; PHOTOS NEVER LEAVE YOUR DEVICE
+                  <div className="flex items-center gap-2">
+                    <BrandLogo size={20} className="w-5 h-5" />
+                    <span>MONO-TRANSCODER // YOUR DOCUMENTS &amp; PHOTOS NEVER LEAVE YOUR DEVICE</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-4">
+                    <PWAInstallButton variant="footer-link" />
                     <button
                       type="button"
                       id="footer-contact-button"
@@ -710,6 +730,18 @@ export default function App() {
                 />
               )}
               <OfflineIndicator />
+              <MobileBottomNav
+                currentView={currentView}
+                selectedCategory={homeCategory}
+                onSelectCategory={(category) => {
+                  setHomeCategory(category);
+                  if (currentView !== "home") {
+                    handleSelectView("home");
+                  } else {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }
+                }}
+              />
             </div>
           </FileDropProvider>
         </AuthProvider>

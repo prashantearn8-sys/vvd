@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="google-site-verification" content="hWhcB-sG6eb1yL-wV8F8zF5F3vF0y7G6K9M2N4P5Q8R" />
 
     <!-- Primary Meta Tags -->
@@ -70,6 +70,22 @@
           "priceCurrency": "USD"
         }
       }
+    </script>
+
+    <!-- Capture native PWA beforeinstallprompt immediately before deferred JS modules load -->
+    <script>
+      (function () {
+        window.__deferredPWAInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', function (e) {
+          e.preventDefault();
+          window.__deferredPWAInstallPrompt = e;
+          window.dispatchEvent(new CustomEvent('pwa-prompt-available'));
+        });
+        window.addEventListener('appinstalled', function () {
+          window.__deferredPWAInstallPrompt = null;
+          window.dispatchEvent(new CustomEvent('pwa-app-installed'));
+        });
+      })();
     </script>
 
     <!-- Redirect *.netlify.app to canonical custom domain -->
