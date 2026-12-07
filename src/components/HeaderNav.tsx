@@ -16,6 +16,7 @@ import { RetroView } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import ModuleIconBadge from "./ModuleIconBadge";
+import PWAInstallButton from "./PWAInstallButton";
 
 interface HeaderNavProps {
   currentView: RetroView;
@@ -26,7 +27,7 @@ interface NavModuleItem {
   view: RetroView;
   label: string;
   title: string;
-  category: "PDF" | "IMAGE" | "WORD" | "MEDIA" | "SIGN";
+  category: "PDF" | "IMAGE" | "WORD" | "AUDIO" | "VIDEO" | "SIGN";
   path: string;
   iconBg: string;
 }
@@ -73,6 +74,14 @@ const NAV_ITEMS: NavModuleItem[] = [
     iconBg: "#3b8a6e",
   },
   {
+    view: "rotate_flip_img",
+    label: "Rotate & Flip Image",
+    title: "Rotate & Flip Image",
+    category: "IMAGE",
+    path: "/rotate-flip-image",
+    iconBg: "#f97316",
+  },
+  {
     view: "convert_img",
     label: "Convert Image",
     title: "Convert Image",
@@ -89,10 +98,26 @@ const NAV_ITEMS: NavModuleItem[] = [
     iconBg: "#ec4899",
   },
   {
+    view: "audio_editor",
+    label: "Audio Editor Studio",
+    title: "Audio Editor Studio",
+    category: "AUDIO",
+    path: "/audio-editor",
+    iconBg: "#a855f7",
+  },
+  {
+    view: "compress_audio",
+    label: "Compress Audio (MP3/WAV)",
+    title: "Compress Audio (MP3/WAV)",
+    category: "AUDIO",
+    path: "/compress-audio",
+    iconBg: "#eab308",
+  },
+  {
     view: "audio_converter",
     label: "Audio Converter",
     title: "Audio Converter",
-    category: "MEDIA",
+    category: "AUDIO",
     path: "/audio-converter",
     iconBg: "#10b981",
   },
@@ -100,23 +125,31 @@ const NAV_ITEMS: NavModuleItem[] = [
     view: "audio_extractor",
     label: "Audio Extractor",
     title: "Audio Extractor",
-    category: "MEDIA",
+    category: "AUDIO",
     path: "/audio-extractor",
     iconBg: "#f59e0b",
   },
   {
-    view: "audio_editor",
-    label: "Audio Editor",
-    title: "Audio Editor",
-    category: "MEDIA",
-    path: "/audio-editor",
-    iconBg: "#a855f7",
+    view: "video_editor",
+    label: "Video Editor Studio",
+    title: "Video Editor Studio",
+    category: "VIDEO",
+    path: "/video-editor",
+    iconBg: "#f43f5e",
+  },
+  {
+    view: "image_to_video",
+    label: "Image to Video",
+    title: "Image to Video",
+    category: "VIDEO",
+    path: "/image-to-video",
+    iconBg: "#8b5cf6",
   },
   {
     view: "video_converter",
     label: "Video Converter",
     title: "Video Converter",
-    category: "MEDIA",
+    category: "VIDEO",
     path: "/video-converter",
     iconBg: "#0284c7",
   },
@@ -124,17 +157,9 @@ const NAV_ITEMS: NavModuleItem[] = [
     view: "video_extractor",
     label: "Video Frame Extractor",
     title: "Video Frame Extractor",
-    category: "MEDIA",
+    category: "VIDEO",
     path: "/video-extractor",
     iconBg: "#06b6d4",
-  },
-  {
-    view: "video_editor",
-    label: "Video Editor",
-    title: "Video Editor",
-    category: "MEDIA",
-    path: "/video-editor",
-    iconBg: "#f43f5e",
   },
   {
     view: "compress_pdf",
@@ -424,8 +449,11 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
             </p>
           </a>
 
-          {/* Header Action Controls (Theme Toggle, Sign-In / Google Profile Photo, 3-Line Menu) */}
+          {/* Header Action Controls (Install App, Theme Toggle, Sign-In / Google Profile Photo, 3-Line Menu) */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* 0. In-App PWA Download / Install Button */}
+            <PWAInstallButton />
+
             {/* 1. Light / Dark Theme Toggle Button (Animated Dual-Icon Morph) */}
             <button
               type="button"
@@ -601,7 +629,7 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
             aria-hidden={!isNavOpen}
             className="border-b-2 border-black bg-zinc-950/98 backdrop-blur-md py-4 px-3 sm:px-5 lg:px-8 shadow-2xl max-h-[calc(100dvh-52px)] overflow-y-auto overscroll-contain"
           >
-            <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-5 pb-2 items-start">
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 sm:gap-4 pb-2 items-start">
               {(
                 [
                   {
@@ -617,8 +645,12 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                     title: "IMAGE TOOLS",
                   },
                   {
-                    key: "MEDIA" as const,
-                    title: "AUDIO & VIDEO",
+                    key: "AUDIO" as const,
+                    title: "AUDIO TOOLS",
+                  },
+                  {
+                    key: "VIDEO" as const,
+                    title: "VIDEO TOOLS",
                   },
                   {
                     key: "SIGN" as const,

@@ -10,6 +10,7 @@ import HeaderNav from "./components/HeaderNav";
 import GlobalDropOverlay from "./components/GlobalDropOverlay";
 import PasswordModal from "./components/PasswordModal";
 import Helmet from "./components/Helmet";
+import OfflineIndicator from "./components/OfflineIndicator";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
 import { FileDropProvider } from "./context/FileDropContext";
@@ -44,12 +45,15 @@ const LockPdfView = React.lazy(() => import("./components/LockPdfView"));
 const UnlockPdfView = React.lazy(() => import("./components/UnlockPdfView"));
 const SignPdfView = React.lazy(() => import("./components/SignPdfView"));
 const PassportPhotoView = React.lazy(() => import("./components/PassportPhotoView"));
+const RotateFlipImageView = React.lazy(() => import("./components/RotateFlipImageView"));
 const AudioConverterView = React.lazy(() => import("./components/AudioConverterView"));
 const AudioExtractorView = React.lazy(() => import("./components/AudioExtractorView"));
 const AudioEditorView = React.lazy(() => import("./components/AudioEditorView"));
+const CompressAudioView = React.lazy(() => import("./components/CompressAudioView"));
 const VideoConverterView = React.lazy(() => import("./components/VideoConverterView"));
 const VideoExtractorView = React.lazy(() => import("./components/VideoExtractorView"));
 const VideoEditorView = React.lazy(() => import("./components/VideoEditorView"));
+const ImageToVideoView = React.lazy(() => import("./components/ImageToVideoView"));
 const DownloadDeskView = React.lazy(() => import("./components/DownloadDeskView"));
 const BuyMeCoffeeView = React.lazy(() => import("./components/BuyMeCoffeeView"));
 const PrivacyView = React.lazy(() => import("./components/PrivacyView"));
@@ -62,10 +66,45 @@ function resolveViewFromLocation(): RetroView {
   return PATH_TO_VIEW[clean] || "not_found";
 }
 
+function resolvePresetFromPath(pathname: string): string | undefined {
+  const clean = normalizePathname(pathname);
+  const map: Record<string, string> = {
+    "/cut-video": "cut_middle",
+    "/split-video": "split",
+    "/crop-video": "crop",
+    "/rotate-video": "rotate",
+    "/flip-video": "flip",
+    "/change-aspect-ratio": "aspect",
+    "/resize-video": "resize",
+    "/change-frame-rate": "fps",
+    "/change-video-speed": "speed",
+    "/reverse-video": "reverse",
+    "/change-video-volume": "volume",
+    "/remove-audio-from-video": "mute",
+    "/add-text-to-video": "text",
+    "/add-watermark-to-video": "watermark",
+    "/fix-video": "fix",
+    "/audio-volume-booster": "volume_booster",
+    "/bass-booster": "bass_booster",
+    "/audio-equalizer": "equalizer",
+    "/audio-speed-changer": "speed",
+    "/change-audio-pitch": "pitch",
+    "/reverse-audio": "reverse",
+    "/mp3-compressor": "mp3",
+    "/compress-wav": "wav",
+    "/rotate-image": "rotate",
+    "/flip-image": "flip",
+  };
+  return map[clean];
+}
+
 export default function App() {
   const [currentView, setCurrentView] = useState<RetroView>(resolveViewFromLocation);
   const [presetTargetKB, setPresetTargetKB] = useState<number | undefined>(() =>
     typeof window !== "undefined" ? getPresetKBFromPath(window.location.pathname) : undefined
+  );
+  const [activeToolPreset, setActiveToolPreset] = useState<string | undefined>(() =>
+    typeof window !== "undefined" ? resolvePresetFromPath(window.location.pathname) : undefined
   );
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [routedFiles, setRoutedFiles] = useState<File[] | null>(null);
@@ -105,23 +144,27 @@ export default function App() {
     }
   };
 
-  const handleSelectView = useCallback((view: RetroView, preserveRoutedFiles = false) => {
-    if (!preserveRoutedFiles) {
-      setRoutedFiles(null);
-    }
-    setCurrentView(view);
-
-    if (typeof window !== "undefined") {
-      if (!view.endsWith("_download") && view !== "not_found") {
-        const targetPath = VIEW_TO_PATH[view] || "/";
-        setPresetTargetKB(getPresetKBFromPath(targetPath));
-        if (window.location.pathname !== targetPath) {
-          window.history.pushState({ view }, "", targetPath);
-        }
+  const handleSelectView = useCallback(
+    (view: RetroView, preserveRoutedFiles = false, preset?: string, customPath?: string) => {
+      if (!preserveRoutedFiles) {
+        setRoutedFiles(null);
       }
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  }, []);
+      setCurrentView(view);
+      setActiveToolPreset(preset || (customPath ? resolvePresetFromPath(customPath) : undefined));
+
+      if (typeof window !== "undefined") {
+        if (!view.endsWith("_download") && view !== "not_found") {
+          const targetPath = customPath || VIEW_TO_PATH[view] || "/";
+          setPresetTargetKB(getPresetKBFromPath(targetPath));
+          if (window.location.pathname !== targetPath) {
+            window.history.pushState({ view, preset }, "", targetPath);
+          }
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    []
+  );
 
   const handleRouteWithFiles = useCallback(
     (view: RetroView, files: File[]) => {
@@ -135,6 +178,7 @@ export default function App() {
     const onPopState = () => {
       const path = normalizePathname(window.location.pathname);
       setPresetTargetKB(getPresetKBFromPath(path));
+      setActiveToolPreset(resolvePresetFromPath(path));
       const mapped = PATH_TO_VIEW[path];
       setCurrentView(mapped || "not_found");
     };
@@ -417,6 +461,17 @@ export default function App() {
                   {currentView === "passport_photo_download" &&
                     renderDownloadView("passport_photo", "passport_photo")}
 
+                  {currentView === "rotate_flip_img" && (
+                    <RotateFlipImageView
+                      onSuccess={() => handleSelectView("rotate_flip_img_download")}
+                      initialFile={routedFiles?.[0] || null}
+                      initialFiles={routedFiles}
+                      initialPreset={activeToolPreset}
+                    />
+                  )}
+                  {currentView === "rotate_flip_img_download" &&
+                    renderDownloadView("rotate_flip_img", "rotate_flip_img")}
+
                   {currentView === "audio_converter" && (
                     <AudioConverterView
                       onSuccess={() => handleSelectView("audio_converter_download")}
@@ -441,10 +496,22 @@ export default function App() {
                     <AudioEditorView
                       onSuccess={() => handleSelectView("audio_editor_download")}
                       initialFile={routedFiles?.[0] || null}
+                      initialPreset={activeToolPreset}
                     />
                   )}
                   {currentView === "audio_editor_download" &&
                     renderDownloadView("audio_editor", "audio_editor")}
+
+                  {currentView === "compress_audio" && (
+                    <CompressAudioView
+                      onSuccess={() => handleSelectView("compress_audio_download")}
+                      initialFile={routedFiles?.[0] || null}
+                      initialFiles={routedFiles}
+                      initialPreset={activeToolPreset}
+                    />
+                  )}
+                  {currentView === "compress_audio_download" &&
+                    renderDownloadView("compress_audio", "compress_audio")}
 
                   {currentView === "video_converter" && (
                     <VideoConverterView
@@ -470,10 +537,20 @@ export default function App() {
                     <VideoEditorView
                       onSuccess={() => handleSelectView("video_editor_download")}
                       initialFile={routedFiles?.[0] || null}
+                      initialPreset={activeToolPreset}
                     />
                   )}
                   {currentView === "video_editor_download" &&
                     renderDownloadView("video_editor", "video_editor")}
+
+                  {currentView === "image_to_video" && (
+                    <ImageToVideoView
+                      onSuccess={() => handleSelectView("image_to_video_download")}
+                      initialFiles={routedFiles}
+                    />
+                  )}
+                  {currentView === "image_to_video_download" &&
+                    renderDownloadView("image_to_video", "image_to_video")}
 
                   {currentView === "coffee" && (
                     <BuyMeCoffeeView onBack={() => handleSelectView("home")} />
@@ -632,6 +709,7 @@ export default function App() {
                   onCancel={handlePasswordCancel}
                 />
               )}
+              <OfflineIndicator />
             </div>
           </FileDropProvider>
         </AuthProvider>

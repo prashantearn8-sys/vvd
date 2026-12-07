@@ -31,9 +31,12 @@ export type RetroView =
   | "audio_converter"
   | "audio_extractor"
   | "audio_editor"
+  | "compress_audio"
   | "video_converter"
   | "video_extractor"
   | "video_editor"
+  | "image_to_video"
+  | "rotate_flip_img"
   | "coffee"
   | "privacy"
   | "terms"
@@ -64,9 +67,12 @@ export type RetroView =
   | "audio_converter_download"
   | "audio_extractor_download"
   | "audio_editor_download"
+  | "compress_audio_download"
   | "video_converter_download"
   | "video_extractor_download"
-  | "video_editor_download";
+  | "video_editor_download"
+  | "image_to_video_download"
+  | "rotate_flip_img_download";
 
 export type ImageFormat = "image/png" | "image/jpeg" | "image/webp" | "image/avif";
 

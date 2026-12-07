@@ -13,6 +13,7 @@ import {
   Play,
   Square,
   RefreshCw,
+  Music,
 } from "lucide-react";
 import { saveFile } from "../utils/db";
 import { formatBytes } from "../utils/imageProcessor";
@@ -31,30 +32,41 @@ import {
 interface AudioEditorViewProps {
   onSuccess: () => void;
   initialFile?: File | null;
+  initialPreset?: string;
 }
 
 /**
- * Render edited AudioBuffer with Trim, Speed, Reverse, 3-Band EQ (Bass/Mid/Treble), Gain, Fade In/Out, and Normalization.
+ * Render edited AudioBuffer with Trim, Speed, Semitone Pitch Shift, Reverse,
+ * 5-Band EQ (Sub-Bass, Low-Mid, Vocal Mid, Presence, Air Treble),
+ * Volume Booster (up to 400% with soft-clipping limiter), Fade In/Out, and Normalization.
  */
 async function renderEditedAudioBuffer(
   sourceBuffer: AudioBuffer,
   trimStart: number,
   trimEnd: number,
   playbackRate: number,
+  pitchSemitones: number,
   gainPct: number,
   fadeInSec: number,
   fadeOutSec: number,
   bassDb: number,
+  lowMidDb: number,
   midDb: number,
+  presenceDb: number,
   trebleDb: number,
   reverseAudio: boolean,
   normalizePeak: boolean
 ): Promise<AudioBuffer> {
   const startSec = Math.max(0, Math.min(trimStart, sourceBuffer.duration - 0.05));
-  const endSec = Math.max(startSec + 0.05, Math.min(trimEnd, sourceBuffer.duration));
+  const endSec = Math.max(
+    startSec + 0.05,
+    Math.min(trimEnd, sourceBuffer.duration)
+  );
   const rawClipDuration = endSec - startSec;
-  const speed = Math.max(0.5, Math.min(2.0, playbackRate));
-  const outDuration = rawClipDuration / speed;
+  const speed = Math.max(0.5, Math.min(2.5, playbackRate));
+  const pitchFactor = Math.pow(2, pitchSemitones / 12);
+  const effectiveRate = speed * pitchFactor;
+  const outDuration = rawClipDuration / effectiveRate;
 
   const sampleRate = sourceBuffer.sampleRate;
   const numChannels = sourceBuffer.numberOfChannels;
@@ -62,7 +74,6 @@ async function renderEditedAudioBuffer(
   const endSample = Math.min(sourceBuffer.length, Math.ceil(endSec * sampleRate));
   const sliceLen = Math.max(1, endSample - startSample);
 
-  // Create sliced (and optionally reversed) source buffer
   const slicedCtx = new OfflineAudioContext(numChannels, sliceLen, sampleRate);
   const workingBuf = slicedCtx.createBuffer(numChannels, sliceLen, sampleRate);
   for (let ch = 0; ch < numChannels; ch++) {
@@ -80,17 +91,27 @@ async function renderEditedAudioBuffer(
   }
 
   const totalOutFrames = Math.max(1, Math.ceil(outDuration * sampleRate));
-  const offlineCtx = new OfflineAudioContext(numChannels, totalOutFrames, sampleRate);
+  const offlineCtx = new OfflineAudioContext(
+    numChannels,
+    totalOutFrames,
+    sampleRate
+  );
 
   const source = offlineCtx.createBufferSource();
   source.buffer = workingBuf;
-  source.playbackRate.setValueAtTime(speed, 0);
+  source.playbackRate.setValueAtTime(effectiveRate, 0);
 
-  // 3-Band EQ: LowShelf (100Hz), Peaking (1000Hz), HighShelf (8000Hz)
-  const bassFilter = offlineCtx.createBiquadFilter();
-  bassFilter.type = "lowshelf";
-  bassFilter.frequency.setValueAtTime(100, 0);
-  bassFilter.gain.setValueAtTime(bassDb, 0);
+  // 5-Band Studio Graphic Equalizer
+  const subBassFilter = offlineCtx.createBiquadFilter();
+  subBassFilter.type = "lowshelf";
+  subBassFilter.frequency.setValueAtTime(85, 0);
+  subBassFilter.gain.setValueAtTime(bassDb, 0);
+
+  const lowMidFilter = offlineCtx.createBiquadFilter();
+  lowMidFilter.type = "peaking";
+  lowMidFilter.frequency.setValueAtTime(250, 0);
+  lowMidFilter.Q.setValueAtTime(1.0, 0);
+  lowMidFilter.gain.setValueAtTime(lowMidDb, 0);
 
   const midFilter = offlineCtx.createBiquadFilter();
   midFilter.type = "peaking";
@@ -98,9 +119,15 @@ async function renderEditedAudioBuffer(
   midFilter.Q.setValueAtTime(1.0, 0);
   midFilter.gain.setValueAtTime(midDb, 0);
 
+  const presenceFilter = offlineCtx.createBiquadFilter();
+  presenceFilter.type = "peaking";
+  presenceFilter.frequency.setValueAtTime(4000, 0);
+  presenceFilter.Q.setValueAtTime(1.0, 0);
+  presenceFilter.gain.setValueAtTime(presenceDb, 0);
+
   const trebleFilter = offlineCtx.createBiquadFilter();
   trebleFilter.type = "highshelf";
-  trebleFilter.frequency.setValueAtTime(8000, 0);
+  trebleFilter.frequency.setValueAtTime(10000, 0);
   trebleFilter.gain.setValueAtTime(trebleDb, 0);
 
   const gainNode = offlineCtx.createGain();
@@ -119,14 +146,27 @@ async function renderEditedAudioBuffer(
     gainNode.gain.linearRampToValueAtTime(0.0001, outDuration);
   }
 
-  source.connect(bassFilter);
-  bassFilter.connect(midFilter);
-  midFilter.connect(trebleFilter);
+  source.connect(subBassFilter);
+  subBassFilter.connect(lowMidFilter);
+  lowMidFilter.connect(midFilter);
+  midFilter.connect(presenceFilter);
+  presenceFilter.connect(trebleFilter);
   trebleFilter.connect(gainNode);
   gainNode.connect(offlineCtx.destination);
   source.start(0);
 
   const rendered = await offlineCtx.startRendering();
+
+  // Soft-clipping protection when volume booster or bass boost pushes > 1.0
+  for (let ch = 0; ch < rendered.numberOfChannels; ch++) {
+    const chData = rendered.getChannelData(ch);
+    for (let i = 0; i < chData.length; i++) {
+      const s = chData[i];
+      if (s > 0.98 || s < -0.98) {
+        chData[i] = Math.tanh(s);
+      }
+    }
+  }
 
   if (normalizePeak) {
     let peak = 0;
@@ -154,6 +194,7 @@ async function renderEditedAudioBuffer(
 export default function AudioEditorView({
   onSuccess,
   initialFile,
+  initialPreset,
 }: AudioEditorViewProps) {
   const { registerDropHandler } = useFileDrop();
   const { showToast } = useToast();
@@ -168,15 +209,35 @@ export default function AudioEditorView({
   const [trimStart, setTrimStart] = useState<number>(0);
   const [trimEnd, setTrimEnd] = useState<number>(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
+  const [pitchSemitones, setPitchSemitones] = useState<number>(0);
   const [gainPct, setGainPct] = useState<number>(100);
   const [fadeInSec, setFadeInSec] = useState<number>(0);
   const [fadeOutSec, setFadeOutSec] = useState<number>(0);
   const [bassDb, setBassDb] = useState<number>(0);
+  const [lowMidDb, setLowMidDb] = useState<number>(0);
   const [midDb, setMidDb] = useState<number>(0);
+  const [presenceDb, setPresenceDb] = useState<number>(0);
   const [trebleDb, setTrebleDb] = useState<number>(0);
   const [reverseAudio, setReverseAudio] = useState<boolean>(false);
   const [normalizePeak, setNormalizePeak] = useState<boolean>(false);
   const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>("wav_16");
+
+  // Apply preset defaults when navigated from a specific tool card
+  useEffect(() => {
+    if (!initialPreset) return;
+    if (initialPreset === "volume_booster") {
+      setGainPct(200);
+    } else if (initialPreset === "bass_booster") {
+      setBassDb(9);
+      setLowMidDb(3);
+    } else if (initialPreset === "reverse_audio") {
+      setReverseAudio(true);
+    } else if (initialPreset === "speed_changer") {
+      setPlaybackRate(1.25);
+    } else if (initialPreset === "change_pitch") {
+      setPitchSemitones(2);
+    }
+  }, [initialPreset]);
 
   // Live Web Audio Preview state
   const [isPreviewPlaying, setIsPreviewPlaying] = useState<boolean>(false);
@@ -255,7 +316,7 @@ export default function AudioEditorView({
     });
   }, [registerDropHandler, loadAudioFile]);
 
-  // Draw interactive waveform with trim, fade envelopes, gain preview, and live playhead
+  // Draw interactive waveform
   useEffect(() => {
     const canvas = waveformCanvasRef.current;
     if (!canvas || !audioBuffer) return;
@@ -289,8 +350,9 @@ export default function AudioEditorView({
       const posRatio = x / w;
       const inTrim = posRatio >= startRatio && posRatio <= endRatio;
       ctx.fillStyle = inTrim ? "#a855f7" : "#3f3f46";
-      const yTop = (1 + min * (gainPct / 100)) * amp;
-      const yBottom = (1 + max * (gainPct / 100)) * amp;
+      const visualScale = Math.min(2.2, gainPct / 100);
+      const yTop = (1 + min * visualScale) * amp;
+      const yBottom = (1 + max * visualScale) * amp;
       ctx.fillRect(x, Math.max(0, yTop), 1, Math.max(2, yBottom - yTop));
     }
 
@@ -329,11 +391,14 @@ export default function AudioEditorView({
         trimStart,
         trimEnd,
         playbackRate,
+        pitchSemitones,
         gainPct,
         fadeInSec,
         fadeOutSec,
         bassDb,
+        lowMidDb,
         midDb,
+        presenceDb,
         trebleDb,
         reverseAudio,
         normalizePeak
@@ -379,11 +444,14 @@ export default function AudioEditorView({
     setTrimStart(0);
     setTrimEnd(Number(audioBuffer.duration.toFixed(2)));
     setPlaybackRate(1.0);
+    setPitchSemitones(0);
     setGainPct(100);
     setFadeInSec(0);
     setFadeOutSec(0);
     setBassDb(0);
+    setLowMidDb(0);
     setMidDb(0);
+    setPresenceDb(0);
     setTrebleDb(0);
     setReverseAudio(false);
     setNormalizePeak(false);
@@ -401,11 +469,14 @@ export default function AudioEditorView({
         trimStart,
         trimEnd,
         playbackRate,
+        pitchSemitones,
         gainPct,
         fadeInSec,
         fadeOutSec,
         bassDb,
+        lowMidDb,
         midDb,
+        presenceDb,
         trebleDb,
         reverseAudio,
         normalizePeak
@@ -441,7 +512,9 @@ export default function AudioEditorView({
       }
 
       setProgress(100);
-      const baseName = sanitizeFilename(file.name.replace(/\.[^/.]+$/, "") || "audio");
+      const baseName = sanitizeFilename(
+        file.name.replace(/\.[^/.]+$/, "") || "audio"
+      );
 
       await saveFile("audio_editor", {
         blob: outBlob,
@@ -450,9 +523,9 @@ export default function AudioEditorView({
         format: outMime,
         originalName: file.name,
         originalSize: file.size,
-        statusNote: `Edited ${fmtMeta.label} • ${playbackRate}x Speed • ${formatAudioDuration(
-          rendered.duration
-        )}`,
+        statusNote: `Edited ${fmtMeta.label} • Gain ${gainPct}% • Speed ${playbackRate}x • Pitch ${
+          pitchSemitones >= 0 ? `+${pitchSemitones}` : pitchSemitones
+        } st`,
       });
 
       showToast("Edited audio exported successfully.", "success");
@@ -477,10 +550,10 @@ export default function AudioEditorView({
             id="audio-editor-heading"
             className="text-xl font-bold uppercase tracking-tight text-white font-sans"
           >
-            AUDIO EDITOR STUDIO // AUDIO_EDIT.PRG
+            AUDIO EDITOR, VOLUME &amp; BASS BOOSTER, PITCH &amp; 5-BAND EQ // AUDIO_EDIT.PRG
           </h1>
           <p className="text-xs text-zinc-400 font-mono">
-            Trim waveforms, adjust speed/tempo, shape 3-band EQ (Bass/Mid/Treble), apply fades, reverse, and normalize audio locally.
+            Boost audio volume up to 400%, boost sub-bass, shape 5-band studio EQ, shift pitch in semitones, change speed, trim, and reverse audio locally.
           </p>
         </div>
       </div>
@@ -517,8 +590,8 @@ export default function AudioEditorView({
               ? "LOADING WAVEFORM INTO AUDIO STUDIO..."
               : "DRAG AND DROP OR BROWSE AUDIO FILE TO EDIT"}
           </h3>
-          <p className="text-[11px] text-zinc-400 font-mono max-w-sm mx-auto mb-4 uppercase">
-            Trim, boost volume, equalize Bass/Mid/Treble, change playback speed, fade in/out, or reverse audio in 100% local memory.
+          <p className="text-[11px] text-zinc-400 font-mono max-w-md mx-auto mb-4 uppercase">
+            Volume Booster (400%), Bass Booster, 5-Band Equalizer, Pitch Shifter (-12 to +12 Semitones), Speed Changer, Reverse Audio, and Waveform Trimmer.
           </p>
           <button
             type="button"
@@ -533,7 +606,7 @@ export default function AudioEditorView({
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Column: Waveform Trimmer, Live Preview & Fades */}
+          {/* Left Column: Waveform Trimmer, Volume Booster, Speed & Pitch */}
           <div className="lg:col-span-7 space-y-5">
             <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
@@ -541,7 +614,7 @@ export default function AudioEditorView({
                   <p className="text-xs font-mono font-bold text-white truncate">
                     {file.name}
                   </p>
-                  <p className="text-[11px] font-mono text-zinc-400">
+                  <p className="text-[11px] font-mono text-zinc-400 tabular-nums">
                     {formatBytes(file.size)} • {audioBuffer.sampleRate} Hz •{" "}
                     {formatAudioDuration(audioBuffer.duration)}
                   </p>
@@ -601,7 +674,7 @@ export default function AudioEditorView({
               {/* Trim Sliders */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-800">
                 <div>
-                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
+                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
                     <span className="flex items-center gap-1 font-bold uppercase">
                       <Scissors className="w-3.5 h-3.5 text-purple-400" />
                       TRIM START
@@ -620,7 +693,7 @@ export default function AudioEditorView({
                 </div>
 
                 <div>
-                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
+                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
                     <span className="flex items-center gap-1 font-bold uppercase">
                       <Scissors className="w-3.5 h-3.5 text-purple-400" />
                       TRIM END
@@ -639,151 +712,242 @@ export default function AudioEditorView({
                 </div>
               </div>
 
-              {/* Gain & Fades */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-zinc-800">
+              {/* Audio Volume Booster & Fades */}
+              <div className="pt-2 border-t border-zinc-800 space-y-3">
                 <div>
-                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="flex items-center gap-1 font-bold uppercase">
+                  <div className="flex items-center justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
+                    <span className="flex items-center gap-1.5 font-bold uppercase">
                       <Volume2 className="w-3.5 h-3.5 text-purple-400" />
-                      MASTER GAIN
+                      AUDIO VOLUME BOOSTER (GAIN)
                     </span>
-                    <span>{gainPct}%</span>
-                  </label>
+                    <span className="text-white font-bold">{gainPct}%</span>
+                  </div>
                   <input
                     type="range"
-                    min={25}
-                    max={250}
+                    min={20}
+                    max={400}
                     step={5}
                     value={gainPct}
                     onChange={(e) => setGainPct(Number(e.target.value))}
                     className="w-full accent-purple-400 cursor-pointer"
                   />
+                  <div className="grid grid-cols-5 gap-1.5 mt-1.5">
+                    {[100, 150, 200, 300, 400].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setGainPct(pct)}
+                        className={`py-1 rounded border text-[11px] font-mono font-bold cursor-pointer tabular-nums ${
+                          gainPct === pct
+                            ? "bg-white text-black border-white"
+                            : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div>
-                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="font-bold uppercase">FADE IN</span>
-                    <span>{fadeInSec}s</span>
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={15}
-                    step={0.5}
-                    value={fadeInSec}
-                    onChange={(e) => setFadeInSec(Number(e.target.value))}
-                    className="w-full accent-purple-400 cursor-pointer"
-                  />
-                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
+                      <span className="font-bold uppercase">FADE IN</span>
+                      <span>{fadeInSec}s</span>
+                    </label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={15}
+                      step={0.5}
+                      value={fadeInSec}
+                      onChange={(e) => setFadeInSec(Number(e.target.value))}
+                      className="w-full accent-purple-400 cursor-pointer"
+                    />
+                  </div>
 
-                <div>
-                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="font-bold uppercase">FADE OUT</span>
-                    <span>{fadeOutSec}s</span>
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={15}
-                    step={0.5}
-                    value={fadeOutSec}
-                    onChange={(e) => setFadeOutSec(Number(e.target.value))}
-                    className="w-full accent-purple-400 cursor-pointer"
-                  />
+                  <div>
+                    <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
+                      <span className="font-bold uppercase">FADE OUT</span>
+                      <span>{fadeOutSec}s</span>
+                    </label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={15}
+                      step={0.5}
+                      value={fadeOutSec}
+                      onChange={(e) => setFadeOutSec(Number(e.target.value))}
+                      className="w-full accent-purple-400 cursor-pointer"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Speed / Tempo Presets */}
-              <div className="pt-2 border-t border-zinc-800">
-                <label className="flex justify-between text-xs font-mono text-zinc-300 mb-2">
-                  <span className="font-bold uppercase">PLAYBACK SPEED / TEMPO</span>
-                  <span className="text-white font-bold">{playbackRate}x</span>
-                </label>
-                <div className="grid grid-cols-6 gap-2">
-                  {[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((spd) => (
-                    <button
-                      key={spd}
-                      type="button"
-                      onClick={() => setPlaybackRate(spd)}
-                      className={`py-1.5 rounded border text-xs font-mono font-bold cursor-pointer ${
-                        playbackRate === spd
-                          ? "bg-white text-black border-white"
-                          : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
-                      }`}
-                    >
-                      {spd}x
-                    </button>
-                  ))}
+              {/* Speed & Semitone Pitch Shifter */}
+              <div className="pt-2 border-t border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-2 tabular-nums">
+                    <span className="font-bold uppercase">AUDIO SPEED CHANGER</span>
+                    <span className="text-white font-bold">{playbackRate}x</span>
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => setPlaybackRate(spd)}
+                        className={`py-1.5 rounded border text-xs font-mono font-bold cursor-pointer tabular-nums ${
+                          playbackRate === spd
+                            ? "bg-white text-black border-white"
+                            : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                        }`}
+                      >
+                        {spd}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
+                    <span className="flex items-center gap-1 font-bold uppercase">
+                      <Music className="w-3.5 h-3.5 text-purple-400" />
+                      CHANGE PITCH (SEMITONES)
+                    </span>
+                    <span className="text-white font-bold">
+                      {pitchSemitones > 0
+                        ? `+${pitchSemitones} ST`
+                        : `${pitchSemitones} ST`}
+                    </span>
+                  </label>
+                  <input
+                    type="range"
+                    min={-12}
+                    max={12}
+                    step={1}
+                    value={pitchSemitones}
+                    onChange={(e) => setPitchSemitones(Number(e.target.value))}
+                    className="w-full accent-purple-400 cursor-pointer"
+                  />
+                  <div className="flex justify-between gap-1 mt-1">
+                    {[-6, -3, 0, 3, 6].map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setPitchSemitones(st)}
+                        className={`flex-1 py-1 rounded border text-[10px] font-mono font-bold cursor-pointer tabular-nums ${
+                          pitchSemitones === st
+                            ? "bg-white text-black border-white"
+                            : "bg-black text-zinc-400 border-zinc-800"
+                        }`}
+                      >
+                        {st > 0 ? `+${st}` : st}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right Column: 3-Band EQ, Reverse, Normalize & Export */}
+          {/* Right Column: Bass Booster, 5-Band EQ, Reverse, Normalize & Export */}
           <div className="lg:col-span-5 space-y-5">
-            <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-5">
-              <div className="flex items-center gap-2 border-b border-zinc-800 pb-3">
-                <Sliders className="w-4 h-4 text-purple-400" />
-                <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-white">
-                  3-BAND EQUALIZER &amp; MASTERING
-                </h2>
+            <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-purple-400" />
+                  <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-white">
+                    BASS BOOSTER &amp; 5-BAND EQUALIZER
+                  </h2>
+                </div>
               </div>
 
-              {/* 3-Band EQ Sliders */}
-              <div className="space-y-3">
-                <div>
-                  <div className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="font-bold uppercase">BASS / LOW (100 HZ)</span>
-                    <span className="text-white font-bold">
-                      {bassDb > 0 ? `+${bassDb}` : bassDb} dB
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-12}
-                    max={12}
-                    step={1}
-                    value={bassDb}
-                    onChange={(e) => setBassDb(Number(e.target.value))}
-                    className="w-full accent-purple-400 cursor-pointer"
-                  />
+              {/* Quick Bass Booster Presets */}
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase text-zinc-400 block mb-1.5">
+                  QUICK BASS BOOSTER PRESETS:
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { label: "FLAT", bass: 0, lowMid: 0 },
+                    { label: "+6dB WARM", bass: 6, lowMid: 2 },
+                    { label: "+12dB DEEP", bass: 12, lowMid: 4 },
+                    { label: "+18dB SUB", bass: 18, lowMid: 6 },
+                  ].map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setBassDb(p.bass);
+                        setLowMidDb(p.lowMid);
+                      }}
+                      className={`py-1.5 px-1 rounded border text-[10px] font-mono font-bold cursor-pointer ${
+                        bassDb === p.bass
+                          ? "bg-white text-black border-white"
+                          : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
                 </div>
+              </div>
 
-                <div>
-                  <div className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="font-bold uppercase">MID / VOCAL (1 KHZ)</span>
-                    <span className="text-white font-bold">
-                      {midDb > 0 ? `+${midDb}` : midDb} dB
-                    </span>
+              {/* 5-Band Studio EQ Sliders */}
+              <div className="space-y-2.5 pt-2 border-t border-zinc-800">
+                {[
+                  {
+                    label: "SUB-BASS (85 HZ)",
+                    val: bassDb,
+                    set: setBassDb,
+                    max: 18,
+                  },
+                  {
+                    label: "LOW-MID WARMTH (250 HZ)",
+                    val: lowMidDb,
+                    set: setLowMidDb,
+                    max: 12,
+                  },
+                  {
+                    label: "VOCAL CLARITY (1 KHZ)",
+                    val: midDb,
+                    set: setMidDb,
+                    max: 12,
+                  },
+                  {
+                    label: "PRESENCE (4 KHZ)",
+                    val: presenceDb,
+                    set: setPresenceDb,
+                    max: 12,
+                  },
+                  {
+                    label: "TREBLE / AIR (10 KHZ)",
+                    val: trebleDb,
+                    set: setTrebleDb,
+                    max: 12,
+                  },
+                ].map((band) => (
+                  <div key={band.label}>
+                    <div className="flex justify-between text-xs font-mono text-zinc-300 mb-0.5 tabular-nums">
+                      <span className="font-bold uppercase text-[11px]">
+                        {band.label}
+                      </span>
+                      <span className="text-white font-bold">
+                        {band.val > 0 ? `+${band.val}` : band.val} dB
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-12}
+                      max={band.max}
+                      step={1}
+                      value={band.val}
+                      onChange={(e) => band.set(Number(e.target.value))}
+                      className="w-full accent-purple-400 cursor-pointer"
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min={-12}
-                    max={12}
-                    step={1}
-                    value={midDb}
-                    onChange={(e) => setMidDb(Number(e.target.value))}
-                    className="w-full accent-purple-400 cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="font-bold uppercase">TREBLE / AIR (8 KHZ)</span>
-                    <span className="text-white font-bold">
-                      {trebleDb > 0 ? `+${trebleDb}` : trebleDb} dB
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-12}
-                    max={12}
-                    step={1}
-                    value={trebleDb}
-                    onChange={(e) => setTrebleDb(Number(e.target.value))}
-                    className="w-full accent-purple-400 cursor-pointer"
-                  />
-                </div>
+                ))}
               </div>
 
               {/* Mastering Effects Toggles */}
@@ -796,8 +960,12 @@ export default function AudioEditorView({
                     className="accent-purple-400 w-4 h-4"
                   />
                   <div>
-                    <strong className="uppercase block text-white">REVERSE AUDIO</strong>
-                    <span className="text-[10px] text-zinc-400">Play clip backwards</span>
+                    <strong className="uppercase block text-white">
+                      REVERSE AUDIO
+                    </strong>
+                    <span className="text-[10px] text-zinc-400">
+                      Play backwards
+                    </span>
                   </div>
                 </label>
 
@@ -809,8 +977,12 @@ export default function AudioEditorView({
                     className="accent-purple-400 w-4 h-4"
                   />
                   <div>
-                    <strong className="uppercase block text-white">PEAK NORMALIZE</strong>
-                    <span className="text-[10px] text-zinc-400">Maximize loudness</span>
+                    <strong className="uppercase block text-white">
+                      PEAK NORMALIZE
+                    </strong>
+                    <span className="text-[10px] text-zinc-400">
+                      Maximize loudness
+                    </span>
                   </div>
                 </label>
               </div>

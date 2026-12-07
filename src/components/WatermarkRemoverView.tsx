@@ -1637,65 +1637,125 @@ export default function WatermarkRemoverView({
               </div>
             </div>
 
-            {/* Multi-Page / Bulk Image Pagination Strip */}
+            {/* Multi-Page / Bulk Image Visual Thumbnail Navigator */}
             {pageCanvases.length > 1 && (
-              <div className="bg-black border border-zinc-800 rounded-lg p-3 flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <button
-                    type="button"
-                    disabled={currentPage === 0}
-                    onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
-                    className="px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded font-mono text-xs font-bold uppercase text-white disabled:opacity-35 hover:border-white cursor-pointer flex items-center gap-1"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    <span>PREV {itemUnitLabel}</span>
-                  </button>
-                  <div className="text-center">
-                    <span className="font-mono text-xs font-bold uppercase text-white block">
-                      {itemUnitLabel} {currentPage + 1} / {pageCanvases.length}
+              <div className="bg-black border border-zinc-800 rounded-lg p-3.5 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold uppercase text-white tabular-nums">
+                      {itemUnitLabel} QUEUE ({currentPage + 1} OF {pageCanvases.length})
                     </span>
-                    <span className="font-mono text-[10px] text-zinc-400 truncate max-w-[220px] block">
-                      {pageNames[currentPage]}
+                    <span className="font-mono text-[11px] text-zinc-400 truncate max-w-[180px] sm:max-w-[240px]">
+                      — {pageNames[currentPage]}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={currentPage === pageCanvases.length - 1}
-                    onClick={() =>
-                      setCurrentPage((p) => Math.min(pageCanvases.length - 1, p + 1))
-                    }
-                    className="px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded font-mono text-xs font-bold uppercase text-white disabled:opacity-35 hover:border-white cursor-pointer flex items-center gap-1"
-                  >
-                    <span>NEXT {itemUnitLabel}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={currentPage === 0}
+                      onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
+                      className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 rounded font-mono text-[11px] font-bold uppercase text-white disabled:opacity-35 hover:border-white cursor-pointer flex items-center gap-1"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>PREV</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPage === pageCanvases.length - 1}
+                      onClick={() =>
+                        setCurrentPage((p) => Math.min(pageCanvases.length - 1, p + 1))
+                      }
+                      className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 rounded font-mono text-[11px] font-bold uppercase text-white disabled:opacity-35 hover:border-white cursor-pointer flex items-center gap-1"
+                    >
+                      <span>NEXT</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Quick Page/Image Selector Pills */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {pageCanvases.map((_, idx) => {
+                {/* Visual Contact Sheet Grid for All Queued Images/Pages */}
+                <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2 max-h-[190px] overflow-y-auto pr-0.5">
+                  {pageCanvases.map((canvasEl, idx) => {
+                    const isSelected = currentPage === idx;
                     const hasManualMask =
                       maskBoxes.some((b) => b.pageIndex === idx) ||
                       brushStrokes.some((s) => s.pageIndex === idx);
                     const hasGlobalMask =
                       maskBoxes.some((b) => b.pageIndex === "all") ||
                       brushStrokes.some((s) => s.pageIndex === "all");
+                    let thumbDataUrl = "";
+                    try {
+                      thumbDataUrl = canvasEl.toDataURL("image/jpeg", 0.5);
+                    } catch {
+                      thumbDataUrl = "";
+                    }
                     return (
-                      <button
-                        key={idx}
-                        type="button"
+                      <div
+                        key={`${pageNames[idx] || idx}-${idx}`}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => setCurrentPage(idx)}
-                        className={`px-2.5 py-1 rounded font-mono text-[11px] font-bold border shrink-0 cursor-pointer transition-colors ${
-                          currentPage === idx
-                            ? "bg-white text-black border-white"
-                            : "bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-white"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setCurrentPage(idx);
+                          }
+                        }}
+                        className={`group relative rounded-lg overflow-hidden border-2 bg-zinc-950 cursor-pointer transition-all flex flex-col ${
+                          isSelected
+                            ? "border-emerald-400 ring-2 ring-emerald-400/30"
+                            : "border-zinc-800 hover:border-zinc-500"
                         }`}
                       >
-                        #{idx + 1}
-                        {(hasManualMask || hasGlobalMask) && (
-                          <span className="ml-1 text-[9px] text-emerald-400">●</span>
-                        )}
-                      </button>
+                        <div className="relative aspect-square w-full bg-zinc-900 overflow-hidden flex items-center justify-center">
+                          {thumbDataUrl && (
+                            <img
+                              src={thumbDataUrl}
+                              alt={pageNames[idx] || `${itemUnitLabel} ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                          <span
+                            className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums leading-none ${
+                              isSelected
+                                ? "bg-emerald-400 text-black"
+                                : "bg-black/85 text-zinc-200 border border-zinc-700"
+                            }`}
+                          >
+                            #{idx + 1}
+                          </span>
+                          {(hasManualMask || hasGlobalMask) && (
+                            <span
+                              className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-emerald-500/90 text-black font-mono text-[8px] font-bold uppercase leading-none"
+                              title="Watermark mask active"
+                            >
+                              MASKED
+                            </span>
+                          )}
+                          {fileType === "image" && pageCanvases.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setFiles((prev) => prev.filter((_, i) => i !== idx));
+                                setPageCanvases((prev) => prev.filter((_, i) => i !== idx));
+                                setPageNames((prev) => prev.filter((_, i) => i !== idx));
+                                setCurrentPage((prev) =>
+                                  Math.min(prev, Math.max(0, pageCanvases.length - 2))
+                                );
+                              }}
+                              title="Remove image from queue"
+                              className="absolute top-1 right-1 w-5 h-5 rounded bg-black/85 hover:bg-red-500 text-zinc-200 hover:text-white border border-zinc-700 flex items-center justify-center text-xs leading-none cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                        <div className="px-1.5 py-1 bg-black border-t border-zinc-800/80 text-[9px] font-mono text-zinc-300 truncate">
+                          {pageNames[idx] || `${itemUnitLabel} ${idx + 1}`}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>

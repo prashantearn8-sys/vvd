@@ -966,6 +966,94 @@ function render2DCreativeLogo(view: RetroView, maskId: string) {
         </svg>
       );
 
+    case "compress_audio":
+      // Soft Teal Waveform Squeeze Tile + Vivid Teal Audio Compression Tile
+      return (
+        <svg viewBox="0 0 40 40" fill="none" className={svgClass} aria-hidden="true">
+          <defs>
+            <mask id={maskId}>
+              <rect width="40" height="40" fill="white" />
+              <rect x="14.5" y="14.5" width="25" height="25" rx="7" fill="black" />
+            </mask>
+          </defs>
+          <g mask={`url(#${maskId})`}>
+            <rect x="2.5" y="2.5" width="20.5" height="20.5" rx="5.5" fill="#ccfbf1" />
+            <path
+              d="M7.5 7.5L13.5 13.5M13.5 13.5V9M13.5 13.5H9"
+              stroke="#0f766e"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+          <rect x="17" y="17" width="20.5" height="20.5" rx="5.5" fill="#14b8a6" />
+          <path
+            d="M22 28.5V26M25.5 31V23.5M29 32.5V22M32.5 29.5V25"
+            stroke="#ffffff"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
+    case "image_to_video":
+      // Soft Amber Photo Frame Tile -> Vivid Rose/Crimson Video Play Tile
+      return (
+        <svg viewBox="0 0 40 40" fill="none" className={svgClass} aria-hidden="true">
+          <defs>
+            <mask id={maskId}>
+              <rect width="40" height="40" fill="white" />
+              <rect x="14.5" y="14.5" width="25" height="25" rx="7" fill="black" />
+            </mask>
+          </defs>
+          <g mask={`url(#${maskId})`}>
+            <rect x="2.5" y="2.5" width="20.5" height="20.5" rx="5.5" fill="#fef3c7" />
+            <circle cx="9" cy="9" r="2" fill="#b45309" />
+            <path d="M6 17.5L10.5 12L15 17.5H6Z" fill="#b45309" />
+          </g>
+          <rect x="17" y="17" width="20.5" height="20.5" rx="5.5" fill="#e11d48" />
+          <path
+            d="M24.5 22.8L32 27.25L24.5 31.7V22.8Z"
+            fill="#ffffff"
+            stroke="#ffffff"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+
+    case "rotate_flip_img":
+      // Soft Sky Photo Tile + Vivid Blue Rotate & Mirror Tile
+      return (
+        <svg viewBox="0 0 40 40" fill="none" className={svgClass} aria-hidden="true">
+          <defs>
+            <mask id={maskId}>
+              <rect width="40" height="40" fill="white" />
+              <rect x="14.5" y="14.5" width="25" height="25" rx="7" fill="black" />
+            </mask>
+          </defs>
+          <g mask={`url(#${maskId})`}>
+            <rect x="2.5" y="2.5" width="20.5" height="20.5" rx="5.5" fill="#e0f2fe" />
+            <circle cx="9" cy="9" r="2" fill="#0369a1" />
+            <path d="M6 17.5L10.5 12L15 17.5H6Z" fill="#0369a1" />
+          </g>
+          <rect x="17" y="17" width="20.5" height="20.5" rx="5.5" fill="#2563eb" />
+          <path
+            d="M22.5 26.5C22.5 23.7 24.8 21.5 27.6 21.5C29.8 21.5 31.6 22.8 32.3 24.7M32.5 21.8V25H29.3"
+            stroke="#ffffff"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M32 28.5C31.6 31.1 29.4 33 26.8 33C24.6 33 22.8 31.7 22.1 29.8"
+            stroke="#ffffff"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
     default:
       return null;
   }

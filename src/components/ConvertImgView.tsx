@@ -8,9 +8,6 @@ import JSZip from "jszip";
 import {
   RefreshCw,
   FolderOpen,
-  UploadCloud,
-  Plus,
-  Trash2,
 } from "lucide-react";
 import { ImageFormat } from "../types";
 import {
@@ -29,6 +26,7 @@ import { useToast } from "../context/ToastContext";
 import { useFileDrop } from "../context/FileDropContext";
 import { logger } from "../utils/logger";
 import ModuleIconBadge from "./ModuleIconBadge";
+import BulkImageQueueDock from "./BulkImageQueueDock";
 
 interface ConvertImgViewProps {
   onSuccess: () => void;
@@ -178,6 +176,18 @@ export default function ConvertImgView({
         setActiveIndex(nextIdx);
         setPreviewForFile(next[nextIdx]);
       }
+      return next;
+    });
+  };
+
+  const reorderQueueItem = (fromIdx: number, toIdx: number) => {
+    setFiles((prev) => {
+      if (toIdx < 0 || toIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      setActiveIndex(toIdx);
+      setPreviewForFile(next[toIdx]);
       return next;
     });
   };
@@ -381,108 +391,18 @@ export default function ConvertImgView({
         </div>
       ) : (
         <div className="max-w-3xl mx-auto space-y-6">
-          {/* Bulk Image Queue Strip */}
-          <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-mono font-bold uppercase text-zinc-300">
-                IMAGE QUEUE ({files.length}{" "}
-                {files.length === 1 ? "IMAGE" : "IMAGES"})
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-2.5 py-1 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded text-[11px] font-mono font-bold text-cyan-400 flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>ADD IMAGES</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  className="px-2.5 py-1 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded text-[11px] font-mono font-bold text-zinc-400 hover:text-red-400 flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>CLEAR ALL</span>
-                </button>
-              </div>
-            </div>
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {files.map((f, idx) => (
-                <div
-                  key={`${f.name}-${idx}`}
-                  onClick={() => selectQueueItem(idx)}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer shrink-0 transition-all ${
-                    idx === activeIndex
-                      ? "border-cyan-400 bg-cyan-500/10 text-white"
-                      : "border-zinc-800 bg-black text-zinc-400 hover:border-zinc-700"
-                  }`}
-                >
-                  <span className="text-xs font-mono truncate max-w-[150px]">
-                    {f.name}
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-500">
-                    {formatBytes(f.size)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeQueueItem(idx);
-                    }}
-                    className="text-zinc-500 hover:text-red-400 ml-1"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {previewUrl && (
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragOver(true);
-              }}
-              onDragLeave={() => setIsDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragOver(false);
-                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                  validateAndSetupFiles(Array.from(e.dataTransfer.files));
-                }
-              }}
-              className={`border-2 rounded-xl overflow-hidden bg-zinc-950 flex flex-col transition-all ${
-                isDragOver
-                  ? "border-white ring-2 ring-white/50"
-                  : "border-zinc-800"
-              }`}
-            >
-              <div className="bg-zinc-900 border-b-2 border-zinc-800 px-4 py-2.5 flex items-center justify-between text-xs font-mono font-bold text-white">
-                <span>
-                  👁️ SOURCE_FILE_PREVIEW.DAT ({activeIndex + 1}/{files.length})
-                </span>
-                <span className="text-[9px] text-zinc-400 font-normal uppercase">
-                  {isDragOver ? "● DROP TO ADD" : "● READY"}
-                </span>
-              </div>
-              <div className="p-6 overflow-auto flex flex-col items-center justify-center bg-zinc-900 min-h-[250px] relative">
-                <img
-                  src={previewUrl}
-                  alt="Preview Source"
-                  className="max-w-full max-h-[300px] object-contain border border-zinc-700 p-1 bg-black shadow animate-fade-in"
-                  referrerPolicy="no-referrer"
-                />
-                <div className="mt-3 text-[10px] font-mono text-zinc-400 flex items-center gap-1.5">
-                  <UploadCloud className="w-3.5 h-3.5" />
-                  <span>
-                    Drag &amp; drop more images anywhere to add to the bulk queue
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
+          <BulkImageQueueDock
+            files={files}
+            activeIndex={activeIndex}
+            onSelectIndex={selectQueueItem}
+            onRemoveIndex={removeQueueItem}
+            onReorder={reorderQueueItem}
+            onAddFilesTrigger={() => fileInputRef.current?.click()}
+            onDropFiles={(dropped) => validateAndSetupFiles(dropped)}
+            onClearAll={handleReset}
+            accentColor="cyan"
+            previewUrl={previewUrl}
+          />
 
           {file && (
             <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-6 space-y-6">

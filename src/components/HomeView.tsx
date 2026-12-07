@@ -16,11 +16,11 @@ import ModuleIconBadge from "./ModuleIconBadge";
 interface HomeViewProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
-  onSelectView: (view: RetroView) => void;
+  onSelectView: (view: RetroView, preserveRoutedFiles?: boolean, preset?: string, customPath?: string) => void;
   onSelectPresetPath?: (path: string) => void;
 }
 
-type CategoryFilter = "ALL" | "PDF" | "IMAGE" | "WORD" | "MEDIA" | "SIGN";
+type CategoryFilter = "ALL" | "PDF" | "IMAGE" | "WORD" | "AUDIO" | "VIDEO" | "SIGN";
 
 interface QuickActionItem {
   id: string;
@@ -31,6 +31,7 @@ interface QuickActionItem {
   category: CategoryFilter;
   tag: string;
   keywords: string;
+  preset?: string;
 }
 
 const QUICK_ACTIONS: QuickActionItem[] = [
@@ -43,6 +44,248 @@ const QUICK_ACTIONS: QuickActionItem[] = [
     category: "IMAGE",
     tag: "IMAGE OPTIMIZER",
     keywords: "image compressor reduce image size in kb 10kb 20kb 50kb 100kb 200kb photo resizer shrink jpg png",
+  },
+  {
+    id: "action-rotate-flip-img",
+    title: "Rotate & Flip Image",
+    desc: "Rotate single or bulk images (90°/180°/270° + fine straighten), flip horizontal/vertical, and crop—with direct download without ZIP.",
+    view: "rotate_flip_img",
+    path: "/rotate-flip-image",
+    category: "IMAGE",
+    tag: "GEOMETRY STUDIO",
+    keywords: "rotate image flip image mirror photo straighten image bulk rotate photos crop image",
+  },
+  {
+    id: "action-convert-img",
+    title: "Convert Image Format",
+    desc: "Convert single or bulk images between PNG, JPG, WebP, and AVIF formats instantly.",
+    view: "convert_img",
+    path: "/convert-image",
+    category: "IMAGE",
+    tag: "FORMAT ENCODER",
+    keywords: "image converter png to jpg jpg to png webp to jpg avif to jpg format changer",
+  },
+  {
+    id: "action-image-watermark-remover",
+    title: "Image Watermark Remover",
+    desc: "Remove logos, stamps, and text watermarks from single or bulk images locally with zero-trace inpainting.",
+    view: "image_watermark_remover",
+    path: "/remove-image-watermark",
+    category: "IMAGE",
+    tag: "PHOTO ERASER",
+    keywords: "remove watermark from image photo watermark remover bulk image watermark eraser",
+  },
+  {
+    id: "action-video-editor",
+    title: "Video Editor Studio",
+    desc: "Edit video in your browser on your computer: cut, split, crop, rotate, flip, resize, speed, reverse, watermark, and fix videos.",
+    view: "video_editor",
+    path: "/video-editor",
+    category: "VIDEO",
+    tag: "VIDEO STUDIO",
+    keywords: "edit video in browser video editor trim video crop video rotate video flip video color grade video speed caption",
+  },
+  {
+    id: "action-cut-video",
+    title: "Cut Out Part of a Video",
+    desc: "Trim video start/end OR cut out an unwanted middle section and seamlessly stitch the remaining clip.",
+    view: "video_editor",
+    path: "/cut-video",
+    category: "VIDEO",
+    tag: "VIDEO CUTTER",
+    preset: "cut_middle",
+    keywords: "cut out part of a video remove middle section of video trim video clip cutter",
+  },
+  {
+    id: "action-split-video",
+    title: "Split Video",
+    desc: "Split any video into 2, 3, or 4 equal clips locally—with direct download without ZIP or as a ZIP bundle.",
+    view: "video_editor",
+    path: "/split-video",
+    category: "VIDEO",
+    tag: "VIDEO SPLITTER",
+    preset: "split",
+    keywords: "split video divide video into parts multi clip video splitter",
+  },
+  {
+    id: "action-crop-aspect-video",
+    title: "Crop & Change Aspect Ratio",
+    desc: "Crop video framing and convert aspect ratio between 16:9 Landscape, 9:16 Reels/Shorts, 1:1 Square, 4:5, and 4:3.",
+    view: "video_editor",
+    path: "/crop-video",
+    category: "VIDEO",
+    tag: "ASPECT & CROP",
+    preset: "crop",
+    keywords: "crop video change aspect ratio 16:9 9:16 1:1 4:5 zoom video",
+  },
+  {
+    id: "action-rotate-flip-video",
+    title: "Rotate & Flip Video",
+    desc: "Rotate sideways videos by 90°, 180°, or 270° and mirror horizontally or vertically in your browser.",
+    view: "video_editor",
+    path: "/rotate-video",
+    category: "VIDEO",
+    tag: "ORIENTATION",
+    preset: "rotate",
+    keywords: "rotate video flip video mirror video horizontal vertical 90 degrees",
+  },
+  {
+    id: "action-resize-fps-video",
+    title: "Resize Video & Frame Rate",
+    desc: "Resize video resolution (1080p, 720p, 480p, 360p) and change frame rate (12, 15, 24, 30, 60 FPS) locally.",
+    view: "video_editor",
+    path: "/resize-video",
+    category: "VIDEO",
+    tag: "RESIZE & FPS",
+    preset: "resize",
+    keywords: "resize video change frame rate 60fps 30fps 24fps 1080p 720p 480p downscale video",
+  },
+  {
+    id: "action-speed-reverse-video",
+    title: "Change Speed & Reverse Video",
+    desc: "Slow down (0.25x–0.5x), speed up (1.5x–4x), or play your video clip backwards (Reverse Video) locally.",
+    view: "video_editor",
+    path: "/reverse-video",
+    category: "VIDEO",
+    tag: "TIME & REVERSE",
+    preset: "reverse",
+    keywords: "reverse video change video speed slow motion fast forward backwards video",
+  },
+  {
+    id: "action-volume-mute-video",
+    title: "Change Volume & Remove Audio",
+    desc: "Boost video volume up to 400%, lower quiet audio, or completely remove/mute the audio track from any video.",
+    view: "video_editor",
+    path: "/change-video-volume",
+    category: "VIDEO",
+    tag: "VIDEO AUDIO",
+    preset: "volume",
+    keywords: "change video volume boost video audio remove audio from video mute video strip audio",
+  },
+  {
+    id: "action-text-watermark-video",
+    title: "Add Text & Watermark to Video",
+    desc: "Burn custom text captions or overlay a text/PNG logo watermark in any corner of your video with opacity control.",
+    view: "video_editor",
+    path: "/add-watermark-to-video",
+    category: "VIDEO",
+    tag: "TEXT & WATERMARK",
+    preset: "watermark",
+    keywords: "add text to video add watermark to video logo overlay subtitle caption burn in",
+  },
+  {
+    id: "action-fix-video",
+    title: "Fix a Video That Won’t Play",
+    desc: "Repair broken containers, missing index headers, and unplayable MOV/MKV/WebM streams into standard MP4/WebM.",
+    view: "video_editor",
+    path: "/fix-video",
+    category: "VIDEO",
+    tag: "STREAM REPAIR",
+    preset: "fix",
+    keywords: "fix a video that wont play repair broken video corrupt mp4 remux video stream",
+  },
+  {
+    id: "action-image-to-video",
+    title: "Image to Video",
+    desc: "Combine multiple photos into an MP4, WebM, or GIF video slideshow with Ken Burns zoom, crossfades, and background audio.",
+    view: "image_to_video",
+    path: "/image-to-video",
+    category: "VIDEO",
+    tag: "SLIDESHOW MAKER",
+    keywords: "image to video photo to mp4 slideshow maker combine pictures into video with music",
+  },
+  {
+    id: "action-video-converter",
+    title: "Video Converter",
+    desc: "Convert and compress single or bulk MP4, WebM, MOV, or turn video clips into looping Animated GIFs locally.",
+    view: "video_converter",
+    path: "/video-converter",
+    category: "VIDEO",
+    tag: "VIDEO TRANSCODER",
+    keywords: "video converter mp4 to webm webm to mp4 video to gif compress video resize video bulk video",
+  },
+  {
+    id: "action-video-extractor",
+    title: "Extract a Frame (Video to Image)",
+    desc: "Extract high-res JPG, PNG, or WebP frame sequences, intervals, or single snapshots from videos—with direct download without ZIP.",
+    view: "video_extractor",
+    path: "/video-extractor",
+    category: "VIDEO",
+    tag: "FRAME EXTRACTOR",
+    keywords: "extract a frame video frame extractor video to jpg extract frames from video thumbnail extractor",
+  },
+  {
+    id: "action-audio-editor",
+    title: "Audio Editor Studio",
+    desc: "Edit audio in your browser: 400% volume booster, bass booster, 5-band equalizer, speed changer, pitch shifter, and reverse audio.",
+    view: "audio_editor",
+    path: "/audio-editor",
+    category: "AUDIO",
+    tag: "AUDIO STUDIO",
+    keywords: "audio editor trim audio equalizer bass boost speed up audio reverse audio normalize pitch shift",
+  },
+  {
+    id: "action-audio-volume-booster",
+    title: "Audio Volume Booster",
+    desc: "Boost quiet MP3, WAV, and M4A audio files up to 400% with soft-clipping limiter and peak normalization.",
+    view: "audio_editor",
+    path: "/audio-volume-booster",
+    category: "AUDIO",
+    tag: "GAIN BOOSTER",
+    preset: "volume_booster",
+    keywords: "audio volume booster make mp3 louder increase audio volume 400% normalize audio",
+  },
+  {
+    id: "action-bass-booster",
+    title: "Bass Booster & Equalizer",
+    desc: "Apply +6dB Warm, +12dB Deep, or +18dB Sub-Bass boost and sculpt frequencies with a 5-band studio graphic equalizer.",
+    view: "audio_editor",
+    path: "/bass-booster",
+    category: "AUDIO",
+    tag: "BASS & 5-BAND EQ",
+    preset: "bass_booster",
+    keywords: "bass booster audio equalizer 5 band eq sub bass enhancer treble boost",
+  },
+  {
+    id: "action-audio-pitch-speed",
+    title: "Change Pitch & Audio Speed",
+    desc: "Shift musical pitch up or down (-12 to +12 semitones), change playback speed (0.5x–2.0x), or reverse audio locally.",
+    view: "audio_editor",
+    path: "/change-audio-pitch",
+    category: "AUDIO",
+    tag: "PITCH & TEMPO",
+    preset: "pitch",
+    keywords: "change pitch audio speed changer transpose song semitones reverse audio",
+  },
+  {
+    id: "action-compress-audio",
+    title: "Compress Audio (MP3 & WAV)",
+    desc: "Shrink single or bulk MP3, WAV, M4A, OGG, and FLAC files by up to 85%—with dedicated MP3 Compressor & WAV Compressor modes.",
+    view: "compress_audio",
+    path: "/compress-audio",
+    category: "AUDIO",
+    tag: "MP3 & WAV COMPRESSOR",
+    keywords: "compress audio mp3 compressor compress wav reduce audio file size shrink mp3 bulk audio compressor",
+  },
+  {
+    id: "action-audio-converter",
+    title: "Audio Converter",
+    desc: "Transcode single or bulk MP3, WAV (16/24/8-bit), WebM Opus, OGG, and M4A audio files with custom sample rate and channels.",
+    view: "audio_converter",
+    path: "/audio-converter",
+    category: "AUDIO",
+    tag: "AUDIO TRANSCODER",
+    keywords: "audio converter mp3 to wav wav to mp3 m4a ogg flac bulk audio converter",
+  },
+  {
+    id: "action-audio-extractor",
+    title: "Audio Extractor",
+    desc: "Extract lossless WAV, WebM Opus, OGG, or M4A audio tracks from single or bulk MP4, WebM, MOV, and MKV videos.",
+    view: "audio_extractor",
+    path: "/audio-extractor",
+    category: "AUDIO",
+    tag: "AUDIO DEMUXER",
+    keywords: "extract audio from video video to mp3 video to wav mp4 to wav audio ripper",
   },
   {
     id: "action-compress-pdf",
@@ -103,16 +346,6 @@ const QUICK_ACTIONS: QuickActionItem[] = [
     category: "WORD",
     tag: "DOCX TYPESETTER",
     keywords: "docx to pdf doc to pdf microsoft word converter",
-  },
-  {
-    id: "action-convert-img",
-    title: "Convert Image Format",
-    desc: "Convert images between PNG, JPG, WebP, and AVIF formats instantly.",
-    view: "convert_img",
-    path: "/convert-image",
-    category: "IMAGE",
-    tag: "FORMAT ENCODER",
-    keywords: "image converter png to jpg jpg to png webp to jpg avif to jpg format changer",
   },
   {
     id: "action-passport-photo",
@@ -195,76 +428,6 @@ const QUICK_ACTIONS: QuickActionItem[] = [
     keywords: "remove watermark from pdf pdf watermark remover erase stamp clean document",
   },
   {
-    id: "action-image-watermark-remover",
-    title: "Image Watermark Remover",
-    desc: "Remove logos, stamps, and text watermarks from single or bulk images locally with zero-trace inpainting.",
-    view: "image_watermark_remover",
-    path: "/remove-image-watermark",
-    category: "IMAGE",
-    tag: "PHOTO ERASER",
-    keywords: "remove watermark from image photo watermark remover bulk image watermark eraser",
-  },
-  {
-    id: "action-audio-converter",
-    title: "Audio Converter",
-    desc: "Transcode single or bulk MP3, WAV (16/24/8-bit), WebM Opus, OGG, and M4A audio files with custom sample rate and channels.",
-    view: "audio_converter",
-    path: "/audio-converter",
-    category: "MEDIA",
-    tag: "AUDIO TRANSCODER",
-    keywords: "audio converter mp3 to wav wav to mp3 m4a ogg flac bulk audio converter",
-  },
-  {
-    id: "action-audio-extractor",
-    title: "Audio Extractor",
-    desc: "Extract lossless WAV, WebM Opus, OGG, or M4A audio tracks from single or bulk MP4, WebM, MOV, and MKV videos.",
-    view: "audio_extractor",
-    path: "/audio-extractor",
-    category: "MEDIA",
-    tag: "AUDIO DEMUXER",
-    keywords: "extract audio from video video to mp3 video to wav mp4 to wav audio ripper",
-  },
-  {
-    id: "action-audio-editor",
-    title: "Audio Editor",
-    desc: "Trim waveforms, adjust speed/tempo, shape 3-band EQ (Bass/Mid/Treble), apply fades, reverse, and normalize audio locally.",
-    view: "audio_editor",
-    path: "/audio-editor",
-    category: "MEDIA",
-    tag: "AUDIO STUDIO",
-    keywords: "audio editor trim audio equalizer bass boost speed up audio reverse audio normalize",
-  },
-  {
-    id: "action-video-converter",
-    title: "Video Converter",
-    desc: "Convert and compress single or bulk MP4, WebM, MOV, or turn video clips into looping Animated GIFs locally.",
-    view: "video_converter",
-    path: "/video-converter",
-    category: "MEDIA",
-    tag: "VIDEO TRANSCODER",
-    keywords: "video converter mp4 to webm webm to mp4 video to gif compress video resize video bulk video",
-  },
-  {
-    id: "action-video-extractor",
-    title: "Video Frame Extractor",
-    desc: "Extract high-res JPG, PNG, or WebP frame sequences, intervals, or snapshots from videos—with direct download without ZIP.",
-    view: "video_extractor",
-    path: "/video-extractor",
-    category: "MEDIA",
-    tag: "FRAME EXTRACTOR",
-    keywords: "video frame extractor video to jpg extract frames from video thumbnail extractor",
-  },
-  {
-    id: "action-video-editor",
-    title: "Video Editor",
-    desc: "Trim timeline segments, rotate & flip, crop aspect ratios (16:9, 9:16, 1:1), grade colors, change speed, and burn captions.",
-    view: "video_editor",
-    path: "/video-editor",
-    category: "MEDIA",
-    tag: "VIDEO STUDIO",
-    keywords: "video editor trim video crop video rotate video color grade video speed caption",
-  },
-  {
     id: "action-excel-to-pdf",
     title: "Excel to PDF",
     desc: "Basic local conversion of Excel (.xlsx) and CSV spreadsheets into PDF tables.",
@@ -318,10 +481,11 @@ const QUICK_ACTIONS: QuickActionItem[] = [
 
 const CATEGORY_TABS: { key: CategoryFilter; label: string }[] = [
   { key: "ALL", label: "ALL TOOLS" },
+  { key: "VIDEO", label: "VIDEO TOOLS" },
+  { key: "AUDIO", label: "AUDIO TOOLS" },
+  { key: "IMAGE", label: "IMAGE TOOLS" },
   { key: "PDF", label: "PDF TOOLS" },
   { key: "WORD", label: "WORD & OFFICE" },
-  { key: "IMAGE", label: "IMAGE TOOLS" },
-  { key: "MEDIA", label: "AUDIO & VIDEO" },
   { key: "SIGN", label: "SIGN & SECURITY" },
 ];
 
@@ -349,9 +513,9 @@ export default function HomeView({
     });
   }, [searchQuery, selectedCategory]);
 
-  const handleCardClick = (e: React.MouseEvent<HTMLAnchorElement>, view: RetroView) => {
+  const handleCardClick = (e: React.MouseEvent<HTMLAnchorElement>, action: QuickActionItem) => {
     e.preventDefault();
-    onSelectView(view);
+    onSelectView(action.view, false, action.preset, action.path);
   };
 
   return (
@@ -442,7 +606,7 @@ export default function HomeView({
                 href={action.path}
                 draggable={false}
                 onDragStart={(e) => e.preventDefault()}
-                onClick={(e) => handleCardClick(e, action.view)}
+                onClick={(e) => handleCardClick(e, action)}
                 style={{
                   animationDelay: `${Math.min(idx * 8, 80)}ms`,
                 }}
@@ -482,7 +646,7 @@ export default function HomeView({
                 href={action.path}
                 draggable={false}
                 onDragStart={(e) => e.preventDefault()}
-                onClick={(e) => handleCardClick(e, action.view)}
+                onClick={(e) => handleCardClick(e, action)}
                 style={{
                   animationDelay: `${Math.min(idx * 6, 60)}ms`,
                 }}

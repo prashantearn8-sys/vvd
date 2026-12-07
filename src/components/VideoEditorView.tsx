@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
+import JSZip from "jszip";
 import {
   Scissors,
   Sliders,
@@ -18,8 +19,13 @@ import {
   Volume2,
   VolumeX,
   Type,
+  Stamp,
+  Wrench,
+  SplitSquareHorizontal,
+  Rewind,
+  X,
 } from "lucide-react";
-import { saveFile } from "../utils/db";
+import { saveFile, BulkOutputItem } from "../utils/db";
 import { formatBytes } from "../utils/imageProcessor";
 import { sanitizeFilename } from "../utils/sanitizer";
 import { useFileDrop } from "../context/FileDropContext";
@@ -30,11 +36,20 @@ import { encodeAnimatedGif } from "./VideoConverterView";
 interface VideoEditorViewProps {
   onSuccess: () => void;
   initialFile?: File | null;
+  initialPreset?: string;
 }
 
 type ExportFormat = "mp4" | "webm" | "gif";
-type AspectPreset = "original" | "16:9" | "9:16" | "1:1" | "4:3";
+type AspectPreset = "original" | "16:9" | "9:16" | "1:1" | "4:5" | "4:3";
+type ResizePreset = "original" | "1080" | "720" | "480" | "360";
 type TextPosition = "top" | "center" | "bottom";
+type WatermarkCorner =
+  | "bottom-right"
+  | "bottom-left"
+  | "top-right"
+  | "top-left"
+  | "center";
+type TimelineMode = "trim_keep" | "cut_out_middle" | "split_clips";
 
 function formatTimecode(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "00:00.0";
@@ -47,6 +62,7 @@ function formatTimecode(sec: number): string {
 export default function VideoEditorView({
   onSuccess,
   initialFile,
+  initialPreset,
 }: VideoEditorViewProps) {
   const { registerDropHandler } = useFileDrop();
   const { showToast } = useToast();
@@ -62,15 +78,27 @@ export default function VideoEditorView({
     h: 720,
   });
 
-  // Studio Editor Parameters
+  // Timeline Mode: Keep Trim Range | Cut Out Middle Segment | Split Video Into Clips
+  const [timelineMode, setTimelineMode] = useState<TimelineMode>("trim_keep");
   const [trimStart, setTrimStart] = useState<number>(0);
   const [trimEnd, setTrimEnd] = useState<number>(10);
+  const [splitPartsCount, setSplitPartsCount] = useState<number>(2);
+
+  // Transform, Resize, Frame Rate, Speed & Reverse
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
+  const [reverseVideo, setReverseVideo] = useState<boolean>(false);
   const [rotation, setRotation] = useState<0 | 90 | 180 | 270>(0);
   const [flipH, setFlipH] = useState<boolean>(false);
   const [flipV, setFlipV] = useState<boolean>(false);
   const [aspectPreset, setAspectPreset] = useState<AspectPreset>("original");
+  const [cropZoomPct, setCropZoomPct] = useState<number>(100);
+  const [resizePreset, setResizePreset] = useState<ResizePreset>("original");
+  const [fps, setFps] = useState<number>(30);
+  const [repairMode, setRepairMode] = useState<boolean>(false);
+
+  // Audio Volume & Remove Audio
   const [muteAudio, setMuteAudio] = useState<boolean>(false);
+  const [volumePct, setVolumePct] = useState<number>(100);
 
   // Color Grading
   const [brightness, setBrightness] = useState<number>(100);
@@ -79,14 +107,22 @@ export default function VideoEditorView({
   const [sepia, setSepia] = useState<number>(0);
   const [blurPx, setBlurPx] = useState<number>(0);
 
-  // Caption Overlay
+  // Text Caption Overlay
   const [overlayText, setOverlayText] = useState<string>("");
   const [textPosition, setTextPosition] = useState<TextPosition>("bottom");
   const [textColor, setTextColor] = useState<string>("#ffffff");
 
+  // Watermark Stamp (Text or Logo Image)
+  const [watermarkText, setWatermarkText] = useState<string>("");
+  const [watermarkLogoFile, setWatermarkLogoFile] = useState<File | null>(null);
+  const [watermarkLogoImg, setWatermarkLogoImg] =
+    useState<HTMLImageElement | null>(null);
+  const [watermarkCorner, setWatermarkCorner] =
+    useState<WatermarkCorner>("bottom-right");
+  const [watermarkOpacity, setWatermarkOpacity] = useState<number>(80);
+
   // Export Format
   const [exportFormat, setExportFormat] = useState<ExportFormat>("mp4");
-  const [fps] = useState<number>(24);
 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progressText, setProgressText] = useState<string>(
@@ -95,16 +131,65 @@ export default function VideoEditorView({
   const [progress, setProgress] = useState<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  // Apply preset defaults when navigated from a specific tool card on HomeView
+  useEffect(() => {
+    if (!initialPreset) return;
+    if (initialPreset === "cut_video") {
+      setTimelineMode("cut_out_middle");
+    } else if (initialPreset === "split_video") {
+      setTimelineMode("split_clips");
+    } else if (initialPreset === "rotate_video") {
+      setRotation(90);
+    } else if (initialPreset === "flip_video") {
+      setFlipH(true);
+    } else if (initialPreset === "crop_video" || initialPreset === "aspect_ratio") {
+      setAspectPreset("9:16");
+    } else if (initialPreset === "resize_video") {
+      setResizePreset("720");
+    } else if (initialPreset === "frame_rate") {
+      setFps(60);
+    } else if (initialPreset === "change_speed") {
+      setPlaybackSpeed(1.5);
+    } else if (initialPreset === "reverse_video") {
+      setReverseVideo(true);
+    } else if (initialPreset === "change_volume") {
+      setVolumePct(200);
+      setMuteAudio(false);
+    } else if (initialPreset === "remove_audio") {
+      setMuteAudio(true);
+    } else if (initialPreset === "add_text") {
+      setOverlayText("SAMPLE CAPTION");
+    } else if (initialPreset === "add_watermark") {
+      setWatermarkText("CONFIDENTIAL");
+    } else if (initialPreset === "fix_video") {
+      setRepairMode(true);
+    }
+  }, [initialPreset]);
+
+  // Decode watermark logo image when selected
+  useEffect(() => {
+    if (!watermarkLogoFile) {
+      setWatermarkLogoImg(null);
+      return;
+    }
+    const u = URL.createObjectURL(watermarkLogoFile);
+    const img = new Image();
+    img.onload = () => setWatermarkLogoImg(img);
+    img.src = u;
+    return () => URL.revokeObjectURL(u);
+  }, [watermarkLogoFile]);
 
   const handleFileSelected = useCallback(
     (f: File) => {
       if (
         !f.type.startsWith("video/") &&
-        !/\.(mp4|webm|mov|mkv|avi|m4v|ogv)$/i.test(f.name)
+        !/\.(mp4|webm|mov|mkv|avi|m4v|ogv|3gp|flv|wmv)$/i.test(f.name)
       ) {
         showToast(
-          "Please select a valid video file (MP4, WebM, MOV, MKV, OGV).",
+          "Please select a valid video file (MP4, WebM, MOV, MKV, AVI, OGV).",
           "error"
         );
         return;
@@ -143,10 +228,18 @@ export default function VideoEditorView({
   const handleLoadedMetadata = () => {
     const v = videoRef.current;
     if (!v) return;
-    const dur = Number.isFinite(v.duration) ? v.duration : 10;
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 10;
     setDuration(dur);
-    setTrimStart(0);
-    setTrimEnd(Number(dur.toFixed(1)));
+    if (initialPreset === "cut_video" && dur > 3) {
+      setTrimStart(Number((dur * 0.25).toFixed(1)));
+      setTrimEnd(Number((dur * 0.75).toFixed(1)));
+    } else if (initialPreset === "split_video" && dur > 1) {
+      setTrimStart(0);
+      setTrimEnd(Number((dur * 0.5).toFixed(1)));
+    } else {
+      setTrimStart(0);
+      setTrimEnd(Number(dur.toFixed(1)));
+    }
     setVideoDims({ w: v.videoWidth || 1280, h: v.videoHeight || 720 });
   };
 
@@ -154,7 +247,7 @@ export default function VideoEditorView({
     const v = videoRef.current;
     if (!v) return;
     setCurrentTime(v.currentTime);
-    if (v.currentTime >= trimEnd) {
+    if (timelineMode === "trim_keep" && v.currentTime >= trimEnd) {
       if (loopPreview) {
         v.currentTime = trimStart;
         v.play().catch(() => {});
@@ -169,11 +262,15 @@ export default function VideoEditorView({
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
-      if (v.currentTime < trimStart || v.currentTime >= trimEnd) {
+      if (
+        timelineMode === "trim_keep" &&
+        (v.currentTime < trimStart || v.currentTime >= trimEnd)
+      ) {
         v.currentTime = trimStart;
       }
       v.playbackRate = playbackSpeed;
       v.muted = muteAudio;
+      v.volume = Math.min(1, volumePct / 100);
       v.play();
       setIsPlaying(true);
     } else {
@@ -188,25 +285,34 @@ export default function VideoEditorView({
     v.pause();
     setIsPlaying(false);
     const next = Math.max(
-      trimStart,
-      Math.min(trimEnd, v.currentTime + deltaFrames * (1 / 30))
+      0,
+      Math.min(duration, v.currentTime + deltaFrames * (1 / fps))
     );
     v.currentTime = next;
     setCurrentTime(next);
   };
 
   const resetAllAdjustments = () => {
+    setTimelineMode("trim_keep");
     setRotation(0);
     setFlipH(false);
     setFlipV(false);
     setAspectPreset("original");
+    setCropZoomPct(100);
+    setResizePreset("original");
+    setFps(30);
     setBrightness(100);
     setContrast(100);
     setSaturation(100);
     setSepia(0);
     setBlurPx(0);
     setPlaybackSpeed(1);
+    setReverseVideo(false);
+    setMuteAudio(false);
+    setVolumePct(100);
     setOverlayText("");
+    setWatermarkText("");
+    setWatermarkLogoFile(null);
     setTrimStart(0);
     setTrimEnd(Number(duration.toFixed(1)));
   };
@@ -214,22 +320,27 @@ export default function VideoEditorView({
   const cssFilterString = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%) sepia(${sepia}%) blur(${blurPx}px)`;
 
   const computeCropBox = (srcW: number, srcH: number, preset: AspectPreset) => {
-    if (preset === "original") return { sx: 0, sy: 0, sw: srcW, sh: srcH };
-    const ratioMap: Record<Exclude<AspectPreset, "original">, number> = {
-      "16:9": 16 / 9,
-      "9:16": 9 / 16,
-      "1:1": 1,
-      "4:3": 4 / 3,
-    };
-    const targetRatio = ratioMap[preset];
-    const currentRatio = srcW / srcH;
     let sw = srcW;
     let sh = srcH;
-    if (currentRatio > targetRatio) {
-      sw = Math.round(srcH * targetRatio);
-    } else {
-      sh = Math.round(srcW / targetRatio);
+    if (preset !== "original") {
+      const ratioMap: Record<Exclude<AspectPreset, "original">, number> = {
+        "16:9": 16 / 9,
+        "9:16": 9 / 16,
+        "1:1": 1,
+        "4:5": 4 / 5,
+        "4:3": 4 / 3,
+      };
+      const targetRatio = ratioMap[preset];
+      const currentRatio = srcW / srcH;
+      if (currentRatio > targetRatio) {
+        sw = Math.round(srcH * targetRatio);
+      } else {
+        sh = Math.round(srcW / targetRatio);
+      }
     }
+    const zoomFactor = Math.max(1, cropZoomPct / 100);
+    sw = Math.max(16, Math.round(sw / zoomFactor));
+    sh = Math.max(16, Math.round(sh / zoomFactor));
     const sx = Math.round((srcW - sw) / 2);
     const sy = Math.round((srcH - sh) / 2);
     return { sx, sy, sw, sh };
@@ -262,6 +373,72 @@ export default function VideoEditorView({
     ctx.drawImage(video, sx, sy, sw, sh, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
 
+    // Draw Watermark (Text or Logo Image)
+    if (watermarkLogoImg || watermarkText.trim()) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, Math.max(0.1, watermarkOpacity / 100));
+      const pad = Math.round(Math.min(outW, outH) * 0.04);
+
+      if (watermarkLogoImg) {
+        const targetLogoW = Math.round(outW * 0.16);
+        const ratio =
+          (watermarkLogoImg.naturalHeight || 100) /
+          Math.max(1, watermarkLogoImg.naturalWidth || 100);
+        const targetLogoH = Math.round(targetLogoW * ratio);
+        let lx = outW - targetLogoW - pad;
+        let ly = outH - targetLogoH - pad;
+        if (watermarkCorner === "bottom-left") {
+          lx = pad;
+          ly = outH - targetLogoH - pad;
+        } else if (watermarkCorner === "top-right") {
+          lx = outW - targetLogoW - pad;
+          ly = pad;
+        } else if (watermarkCorner === "top-left") {
+          lx = pad;
+          ly = pad;
+        } else if (watermarkCorner === "center") {
+          lx = (outW - targetLogoW) / 2;
+          ly = (outH - targetLogoH) / 2;
+        }
+        ctx.drawImage(watermarkLogoImg, lx, ly, targetLogoW, targetLogoH);
+      }
+
+      if (watermarkText.trim()) {
+        const wmFontSize = Math.max(14, Math.round(outH * 0.038));
+        ctx.font = `bold ${wmFontSize}px monospace`;
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "rgba(0,0,0,0.75)";
+        ctx.lineWidth = 3;
+        let tx = outW - pad;
+        let ty = outH - pad;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "bottom";
+
+        if (watermarkCorner === "bottom-left") {
+          tx = pad;
+          ty = outH - pad;
+          ctx.textAlign = "left";
+        } else if (watermarkCorner === "top-right") {
+          tx = outW - pad;
+          ty = pad + wmFontSize;
+          ctx.textAlign = "right";
+        } else if (watermarkCorner === "top-left") {
+          tx = pad;
+          ty = pad + wmFontSize;
+          ctx.textAlign = "left";
+        } else if (watermarkCorner === "center") {
+          tx = outW / 2;
+          ty = outH / 2;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+        }
+        ctx.strokeText(watermarkText.trim(), tx, ty);
+        ctx.fillText(watermarkText.trim(), tx, ty);
+      }
+      ctx.restore();
+    }
+
+    // Draw Burn-In Caption Overlay
     if (overlayText.trim()) {
       ctx.save();
       const fontSize = Math.max(18, Math.round(outH * 0.055));
@@ -291,6 +468,136 @@ export default function VideoEditorView({
     }
   };
 
+  const renderVideoSegmentList = async (
+    video: HTMLVideoElement,
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+    outW: number,
+    outH: number,
+    segments: { start: number; end: number }[],
+    selectedMime: string
+  ): Promise<{ blob: Blob; firstPreview: string }> => {
+    const stream = canvas.captureStream(fps);
+    let audioCtx: AudioContext | null = null;
+    if (!muteAudio && !reverseVideo) {
+      try {
+        audioCtx = new AudioContext();
+        const source = audioCtx.createMediaElementSource(video);
+        const gainNode = audioCtx.createGain();
+        gainNode.gain.setValueAtTime(Math.max(0, volumePct / 100), 0);
+        const dest = audioCtx.createMediaStreamDestination();
+        source.connect(gainNode);
+        gainNode.connect(dest);
+        dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+      } catch {
+        // Video might not have an audio track or MediaElementSource already attached
+      }
+    }
+
+    const chunks: BlobPart[] = [];
+    const recorder = new MediaRecorder(stream, {
+      mimeType: selectedMime,
+      videoBitsPerSecond: 3_800_000,
+    });
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    const finished = new Promise<Blob>((resolve) => {
+      recorder.onstop = () => {
+        resolve(
+          new Blob(chunks, {
+            type: exportFormat === "mp4" ? "video/mp4" : "video/webm",
+          })
+        );
+      };
+    });
+
+    let firstPreview = "";
+    recorder.start(100);
+
+    if (reverseVideo) {
+      // Frame-by-frame reverse encoding
+      video.muted = true;
+      const seg = segments[0];
+      const totalDur = Math.max(0.2, (seg.end - seg.start) / playbackSpeed);
+      const stepFps = Math.min(24, fps);
+      const totalFrames = Math.min(240, Math.max(6, Math.floor(totalDur * stepFps)));
+
+      for (let i = 0; i < totalFrames; i++) {
+        const targetTime =
+          seg.end - (i / Math.max(1, totalFrames - 1)) * (seg.end - seg.start);
+        setProgressText(
+          `REVERSING VIDEO FRAME ${i + 1} / ${totalFrames}...`
+        );
+        setProgress(Math.round(((i + 1) / totalFrames) * 92));
+
+        await new Promise<void>((resolve) => {
+          const onSeeked = () => {
+            video.removeEventListener("seeked", onSeeked);
+            resolve();
+          };
+          video.addEventListener("seeked", onSeeked);
+          video.currentTime = Math.max(0, targetTime);
+        });
+
+        drawEditedFrame(ctx, video, outW, outH);
+        if (!firstPreview) {
+          firstPreview = canvas.toDataURL("image/jpeg", 0.85);
+        }
+        await new Promise((r) => setTimeout(r, Math.round(1000 / stepFps)));
+      }
+    } else {
+      // Forward playback across 1 or more stitched segments
+      for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+        const seg = segments[sIdx];
+        if (seg.end - seg.start < 0.08) continue;
+
+        video.muted = muteAudio;
+        video.playbackRate = playbackSpeed;
+        video.currentTime = seg.start;
+
+        await new Promise<void>((resolve) => {
+          const onSeeked = () => {
+            video.removeEventListener("seeked", onSeeked);
+            resolve();
+          };
+          video.addEventListener("seeked", onSeeked);
+        });
+
+        drawEditedFrame(ctx, video, outW, outH);
+        if (!firstPreview) {
+          firstPreview = canvas.toDataURL("image/jpeg", 0.85);
+        }
+
+        await video.play();
+        await new Promise<void>((resolve) => {
+          const renderLoop = () => {
+            if (video.paused || video.ended || video.currentTime >= seg.end) {
+              video.pause();
+              resolve();
+              return;
+            }
+            drawEditedFrame(ctx, video, outW, outH);
+            const segPct =
+              (video.currentTime - seg.start) / Math.max(0.1, seg.end - seg.start);
+            const overallPct = Math.min(
+              95,
+              Math.round(((sIdx + segPct) / segments.length) * 90 + 5)
+            );
+            setProgress(overallPct);
+            requestAnimationFrame(renderLoop);
+          };
+          requestAnimationFrame(renderLoop);
+        });
+      }
+    }
+
+    if (recorder.state !== "inactive") recorder.stop();
+    const outBlob = await finished;
+    if (audioCtx) await audioCtx.close().catch(() => {});
+    return { blob: outBlob, firstPreview };
+  };
+
   const handleRenderVideo = async () => {
     if (!file) return;
     if (videoRef.current && !videoRef.current.paused) {
@@ -302,31 +609,44 @@ export default function VideoEditorView({
     setProgress(5);
 
     const tempUrl = URL.createObjectURL(file);
-    const video = document.createElement("video");
-    video.src = tempUrl;
-    video.playsInline = true;
-    video.crossOrigin = "anonymous";
 
     try {
+      const probeVideo = document.createElement("video");
+      probeVideo.src = tempUrl;
+      probeVideo.playsInline = true;
+      probeVideo.crossOrigin = "anonymous";
+
       await new Promise<void>((resolve, reject) => {
-        video.onloadedmetadata = () => resolve();
-        video.onerror = () =>
+        probeVideo.onloadedmetadata = () => resolve();
+        probeVideo.onerror = () =>
           reject(new Error("Could not load video for rendering."));
       });
 
+      const vidDur = probeVideo.duration || duration || 10;
       const start = Math.max(0, trimStart);
-      const end = Math.min(video.duration || 10, Math.max(start + 0.3, trimEnd));
-      const clipDuration = (end - start) / playbackSpeed;
+      const end = Math.min(vidDur, Math.max(start + 0.2, trimEnd));
 
       const { sw, sh } = computeCropBox(
-        video.videoWidth || 1280,
-        video.videoHeight || 720,
+        probeVideo.videoWidth || 1280,
+        probeVideo.videoHeight || 720,
         aspectPreset
       );
       const rotated = rotation === 90 || rotation === 270;
       const rawW = rotated ? sh : sw;
       const rawH = rotated ? sw : sh;
-      const maxDim = exportFormat === "gif" ? 480 : 1280;
+
+      const maxDim =
+        exportFormat === "gif"
+          ? 480
+          : resizePreset === "360"
+          ? 640
+          : resizePreset === "480"
+          ? 854
+          : resizePreset === "720"
+          ? 1280
+          : resizePreset === "1080"
+          ? 1920
+          : 1280;
       const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
       const outW = Math.max(2, Math.round((rawW * scale) / 2) * 2);
       const outH = Math.max(2, Math.round((rawH * scale) / 2) * 2);
@@ -341,8 +661,100 @@ export default function VideoEditorView({
         file.name.replace(/\.[^/.]+$/, "") || "video"
       );
 
-      if (exportFormat === "gif") {
+      const candidates =
+        exportFormat === "mp4"
+          ? [
+              "video/mp4;codecs=avc1",
+              "video/mp4",
+              "video/webm;codecs=vp9",
+              "video/webm",
+            ]
+          : [
+              "video/webm;codecs=vp9,opus",
+              "video/webm;codecs=vp8,opus",
+              "video/webm",
+            ];
+      let selectedMime = "video/webm";
+      for (const c of candidates) {
+        if (
+          typeof MediaRecorder !== "undefined" &&
+          MediaRecorder.isTypeSupported(c)
+        ) {
+          selectedMime = c;
+          break;
+        }
+      }
+
+      if (timelineMode === "split_clips") {
+        // Split video into multiple independent clips -> export with Direct No-ZIP + ZIP
+        const zip = new JSZip();
+        const bulkItems: BulkOutputItem[] = [];
+        const previews: string[] = [];
+        const ext = exportFormat === "mp4" ? "mp4" : "webm";
+
+        const clipRanges: { start: number; end: number }[] = [];
+        if (splitPartsCount === 2 && end > 0.2 && end < vidDur - 0.2) {
+          clipRanges.push({ start: 0, end });
+          clipRanges.push({ start: end, end: vidDur });
+        } else {
+          const partDur = vidDur / splitPartsCount;
+          for (let p = 0; p < splitPartsCount; p++) {
+            clipRanges.push({
+              start: p * partDur,
+              end: Math.min(vidDur, (p + 1) * partDur),
+            });
+          }
+        }
+
+        for (let i = 0; i < clipRanges.length; i++) {
+          setProgressText(
+            `SPLITTING VIDEO PART ${i + 1} OF ${clipRanges.length}...`
+          );
+          const partVideo = document.createElement("video");
+          partVideo.src = tempUrl;
+          partVideo.playsInline = true;
+          partVideo.crossOrigin = "anonymous";
+          await new Promise<void>((res) => {
+            partVideo.onloadedmetadata = () => res();
+          });
+
+          const { blob, firstPreview } = await renderVideoSegmentList(
+            partVideo,
+            canvas,
+            ctx,
+            outW,
+            outH,
+            [clipRanges[i]],
+            selectedMime
+          );
+          if (firstPreview) previews.push(firstPreview);
+          const partName = `${baseName}_part_${i + 1}.${ext}`;
+          zip.file(partName, blob);
+          bulkItems.push({
+            blob,
+            filename: partName,
+            size: blob.size,
+            format: blob.type,
+            originalName: `${file.name} (Part ${i + 1})`,
+            originalSize: Math.round(file.size / clipRanges.length),
+          });
+        }
+
+        const zipBlob = await zip.generateAsync({ type: "blob" });
+        await saveFile("video_editor", {
+          blob: zipBlob,
+          filename: `${baseName}_split_${bulkItems.length}_parts.zip`,
+          size: zipBlob.size,
+          format: "application/zip",
+          originalName: file.name,
+          originalSize: file.size,
+          previewPages: previews,
+          statusNote: `Split into ${bulkItems.length} Video Clips • Direct No-ZIP & ZIP Ready`,
+          bulkItems,
+        });
+      } else if (exportFormat === "gif") {
         const gifFps = 12;
+        const clipDuration = (end - start) / playbackSpeed;
         const totalFrames = Math.min(
           90,
           Math.max(4, Math.floor(clipDuration * gifFps))
@@ -351,20 +763,23 @@ export default function VideoEditorView({
         let firstPreview = "";
 
         for (let i = 0; i < totalFrames; i++) {
-          const targetTime = start + (i / totalFrames) * (end - start);
-          setProgressText(`ENCODING EDITED GIF FRAME ${i + 1}/${totalFrames}...`);
+          const ratio = i / Math.max(1, totalFrames - 1);
+          const targetTime = reverseVideo
+            ? end - ratio * (end - start)
+            : start + ratio * (end - start);
+          setProgressText(`ENCODING GIF FRAME ${i + 1}/${totalFrames}...`);
           setProgress(Math.round(((i + 1) / totalFrames) * 85));
 
           await new Promise<void>((resolve) => {
             const onSeeked = () => {
-              video.removeEventListener("seeked", onSeeked);
+              probeVideo.removeEventListener("seeked", onSeeked);
               resolve();
             };
-            video.addEventListener("seeked", onSeeked);
-            video.currentTime = targetTime;
+            probeVideo.addEventListener("seeked", onSeeked);
+            probeVideo.currentTime = targetTime;
           });
 
-          drawEditedFrame(ctx, video, outW, outH);
+          drawEditedFrame(ctx, probeVideo, outW, outH);
           if (i === 0) {
             firstPreview = canvas.toDataURL("image/jpeg", 0.85);
           }
@@ -388,121 +803,50 @@ export default function VideoEditorView({
           statusNote: `Edited Animated GIF (${outW}×${outH} • ${playbackSpeed}x)`,
         });
       } else {
-        setProgressText("RENDERING EDITED VIDEO STREAM...");
-        const candidates =
-          exportFormat === "mp4"
+        setProgressText(
+          repairMode
+            ? "REPAIRING & REMUXING VIDEO STREAM..."
+            : timelineMode === "cut_out_middle"
+            ? "CUTTING OUT SEGMENT & STITCHING VIDEO..."
+            : "RENDERING EDITED VIDEO STREAM..."
+        );
+
+        const segments =
+          timelineMode === "cut_out_middle"
             ? [
-                "video/mp4;codecs=avc1",
-                "video/mp4",
-                "video/webm;codecs=vp9",
-                "video/webm",
-              ]
-            : [
-                "video/webm;codecs=vp9,opus",
-                "video/webm;codecs=vp8,opus",
-                "video/webm",
-              ];
-        let selectedMime = "video/webm";
-        for (const c of candidates) {
-          if (
-            typeof MediaRecorder !== "undefined" &&
-            MediaRecorder.isTypeSupported(c)
-          ) {
-            selectedMime = c;
-            break;
-          }
-        }
+                { start: 0, end: start },
+                { start: end, end: vidDur },
+              ].filter((s) => s.end - s.start > 0.1)
+            : [{ start, end }];
 
-        const stream = canvas.captureStream(fps);
-        let audioCtx: AudioContext | null = null;
-        if (!muteAudio) {
-          try {
-            audioCtx = new AudioContext();
-            const source = audioCtx.createMediaElementSource(video);
-            const dest = audioCtx.createMediaStreamDestination();
-            source.connect(dest);
-            dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
-          } catch {
-            // Video might not have an audio track
-          }
-        }
-
-        video.muted = muteAudio;
-        video.currentTime = start;
-        video.playbackRate = playbackSpeed;
-
-        await new Promise<void>((resolve) => {
-          const onSeeked = () => {
-            video.removeEventListener("seeked", onSeeked);
-            resolve();
-          };
-          video.addEventListener("seeked", onSeeked);
-        });
-
-        drawEditedFrame(ctx, video, outW, outH);
-        const firstPreview = canvas.toDataURL("image/jpeg", 0.85);
-
-        const chunks: BlobPart[] = [];
-        const recorder = new MediaRecorder(stream, {
-          mimeType: selectedMime,
-          videoBitsPerSecond: 3_500_000,
-        });
-        recorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) chunks.push(e.data);
-        };
-
-        const finished = new Promise<Blob>((resolve) => {
-          recorder.onstop = () => {
-            resolve(
-              new Blob(chunks, {
-                type: exportFormat === "mp4" ? "video/mp4" : "video/webm",
-              })
-            );
-          };
-        });
-
-        recorder.start(120);
-        await video.play();
-
-        await new Promise<void>((resolve) => {
-          const renderLoop = () => {
-            if (video.paused || video.ended || video.currentTime >= end) {
-              video.pause();
-              resolve();
-              return;
-            }
-            drawEditedFrame(ctx, video, outW, outH);
-            const pct = Math.min(
-              95,
-              Math.max(
-                8,
-                Math.round(((video.currentTime - start) / (end - start)) * 92)
-              )
-            );
-            setProgress(pct);
-            requestAnimationFrame(renderLoop);
-          };
-          requestAnimationFrame(renderLoop);
-        });
-
-        if (recorder.state !== "inactive") recorder.stop();
-        const outBlob = await finished;
-        if (audioCtx) await audioCtx.close().catch(() => {});
+        const { blob: outBlob, firstPreview } = await renderVideoSegmentList(
+          probeVideo,
+          canvas,
+          ctx,
+          outW,
+          outH,
+          segments.length > 0 ? segments : [{ start: 0, end: vidDur }],
+          selectedMime
+        );
 
         const ext = exportFormat === "mp4" ? "mp4" : "webm";
         await saveFile("video_editor", {
           blob: outBlob,
-          filename: `${baseName}_edited.${ext}`,
+          filename: `${baseName}_${repairMode ? "repaired" : "edited"}.${ext}`,
           size: outBlob.size,
           format: outBlob.type,
           originalName: file.name,
           originalSize: file.size,
-          previewPages: [firstPreview],
-          statusNote: `Edited ${ext.toUpperCase()} (${outW}×${outH} • ${playbackSpeed}x Speed)`,
+          previewPages: firstPreview ? [firstPreview] : undefined,
+          statusNote: `${
+            repairMode ? "Repaired" : "Edited"
+          } ${ext.toUpperCase()} (${outW}×${outH} • ${fps} FPS • ${playbackSpeed}x${
+            reverseVideo ? " • Reversed" : ""
+          })`,
         });
       }
 
-      showToast("Edited video exported successfully.", "success");
+      showToast("Video exported successfully!", "success");
       onSuccess();
     } catch (err: any) {
       showToast(err?.message || "Failed to render edited video.", "error");
@@ -525,10 +869,10 @@ export default function VideoEditorView({
             id="video-editor-heading"
             className="text-xl font-bold uppercase tracking-tight text-white font-sans"
           >
-            VIDEO EDITOR STUDIO // VIDEO_EDIT.PRG
+            EDIT VIDEO IN YOUR BROWSER // VIDEO_STUDIO.PRG
           </h1>
           <p className="text-xs text-zinc-400 font-mono">
-            Trim timeline segments, rotate &amp; flip, crop aspect ratios, grade colors, adjust playback speed, and burn custom text captions locally.
+            Cut out part of a video, split clips, crop &amp; change aspect ratio, rotate/flip, resize, change FPS &amp; speed, reverse video, boost volume or remove audio, add text/watermark, and fix unplayable videos on your own computer.
           </p>
         </div>
       </div>
@@ -536,11 +880,23 @@ export default function VideoEditorView({
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*,.mp4,.webm,.mov,.mkv,.avi,.m4v,.ogv"
+        accept="video/*,.mp4,.webm,.mov,.mkv,.avi,.m4v,.ogv,.3gp"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) handleFileSelected(f);
+          e.target.value = "";
+        }}
+      />
+
+      <input
+        ref={logoInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) setWatermarkLogoFile(f);
           e.target.value = "";
         }}
       />
@@ -563,10 +919,10 @@ export default function VideoEditorView({
             <ModuleIconBadge view="video_editor" size="lg" />
           </div>
           <h3 className="font-sans font-bold text-base uppercase mb-1 text-white">
-            DRAG AND DROP OR BROWSE VIDEO FILE TO EDIT (.MP4, .WEBM, .MOV)
+            DRAG AND DROP OR BROWSE VIDEO FILE TO EDIT IN YOUR BROWSER
           </h3>
-          <p className="text-[11px] text-zinc-400 font-mono max-w-md mx-auto mb-4 uppercase">
-            Trim clips, rotate/flip, crop 16:9 / 9:16 / 1:1, adjust brightness/contrast/saturation, change speed, and burn text overlays locally.
+          <p className="text-[11px] text-zinc-400 font-mono max-w-lg mx-auto mb-4 uppercase">
+            Cut, Split, Crop, Rotate, Flip, Resize, Change Frame Rate &amp; Speed, Reverse, Boost Volume, Remove Audio, Add Text &amp; Watermark, or Fix Corrupted Videos locally.
           </p>
           <button
             type="button"
@@ -581,7 +937,7 @@ export default function VideoEditorView({
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Column: Live Studio Video Monitor & Timeline Trimmer */}
+          {/* Left Column: Live Studio Video Monitor & Timeline Operations */}
           <div className="lg:col-span-7 space-y-5">
             <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
@@ -589,7 +945,7 @@ export default function VideoEditorView({
                   <p className="text-xs font-mono font-bold text-white truncate">
                     {file.name}
                   </p>
-                  <p className="text-[11px] font-mono text-zinc-400">
+                  <p className="text-[11px] font-mono text-zinc-400 tabular-nums">
                     {formatBytes(file.size)} • {videoDims.w}×{videoDims.h}px •{" "}
                     <span className="text-rose-400 font-bold">
                       {formatTimecode(currentTime)} / {formatTimecode(duration)}
@@ -649,6 +1005,24 @@ export default function VideoEditorView({
                     style={{ color: textColor }}
                   >
                     {overlayText}
+                  </div>
+                )}
+                {watermarkText.trim() && (
+                  <div
+                    style={{ opacity: watermarkOpacity / 100 }}
+                    className={`pointer-events-none absolute px-2 py-0.5 font-mono font-bold text-xs text-white drop-shadow ${
+                      watermarkCorner === "bottom-right"
+                        ? "bottom-2 right-2"
+                        : watermarkCorner === "bottom-left"
+                        ? "bottom-2 left-2"
+                        : watermarkCorner === "top-right"
+                        ? "top-2 right-2"
+                        : watermarkCorner === "top-left"
+                        ? "top-2 left-2"
+                        : "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+                    }`}
+                  >
+                    {watermarkText}
                   </div>
                 )}
               </div>
@@ -720,72 +1094,169 @@ export default function VideoEditorView({
                   <button
                     type="button"
                     onClick={() => setMuteAudio((m) => !m)}
-                    className="px-2.5 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg font-mono text-xs text-zinc-200 flex items-center gap-1.5 cursor-pointer"
+                    className={`px-2.5 py-1.5 border rounded-lg font-mono text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      muteAudio
+                        ? "bg-red-950/50 border-red-500/60 text-red-300"
+                        : "bg-zinc-900 border-zinc-700 text-zinc-200"
+                    }`}
                   >
                     {muteAudio ? (
                       <>
                         <VolumeX className="w-3.5 h-3.5 text-red-400" />
-                        <span>MUTED</span>
+                        <span>AUDIO REMOVED (MUTED)</span>
                       </>
                     ) : (
                       <>
                         <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>AUDIO ON</span>
+                        <span>AUDIO TRACK ACTIVE</span>
                       </>
                     )}
                   </button>
                 </div>
               </div>
 
-              {/* Trim Start / End */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-zinc-800">
-                <div>
-                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="flex items-center gap-1 font-bold uppercase">
-                      <Scissors className="w-3.5 h-3.5 text-rose-400" />
-                      TRIM START
-                    </span>
-                    <span>{formatTimecode(trimStart)}</span>
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(0, trimEnd - 0.2)}
-                    step={0.1}
-                    value={trimStart}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setTrimStart(val);
-                      if (videoRef.current) videoRef.current.currentTime = val;
-                    }}
-                    className="w-full accent-rose-400 cursor-pointer"
-                  />
+              {/* Timeline Mode: Trim Keep vs Cut Out Middle vs Split Video */}
+              <div className="pt-3 border-t border-zinc-800 space-y-3">
+                <label className="text-[11px] font-mono font-bold uppercase text-zinc-400 block">
+                  TIMELINE CUT &amp; SPLIT MODE
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTimelineMode("trim_keep")}
+                    className={`p-2.5 rounded-lg border font-mono text-xs font-bold uppercase flex items-center justify-center gap-1.5 cursor-pointer ${
+                      timelineMode === "trim_keep"
+                        ? "bg-white text-black border-white"
+                        : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                    }`}
+                  >
+                    <Scissors className="w-3.5 h-3.5" />
+                    <span>TRIM (KEEP RANGE)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTimelineMode("cut_out_middle")}
+                    className={`p-2.5 rounded-lg border font-mono text-xs font-bold uppercase flex items-center justify-center gap-1.5 cursor-pointer ${
+                      timelineMode === "cut_out_middle"
+                        ? "bg-white text-black border-white"
+                        : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                    }`}
+                  >
+                    <Scissors className="w-3.5 h-3.5" />
+                    <span>CUT OUT PART</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTimelineMode("split_clips")}
+                    className={`p-2.5 rounded-lg border font-mono text-xs font-bold uppercase flex items-center justify-center gap-1.5 cursor-pointer ${
+                      timelineMode === "split_clips"
+                        ? "bg-white text-black border-white"
+                        : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                    }`}
+                  >
+                    <SplitSquareHorizontal className="w-3.5 h-3.5" />
+                    <span>SPLIT VIDEO</span>
+                  </button>
                 </div>
-                <div>
-                  <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="flex items-center gap-1 font-bold uppercase">
-                      <Scissors className="w-3.5 h-3.5 text-rose-400" />
-                      TRIM END
-                    </span>
-                    <span>{formatTimecode(trimEnd)}</span>
-                  </label>
-                  <input
-                    type="range"
-                    min={Math.min(duration, trimStart + 0.2)}
-                    max={Number(duration.toFixed(1))}
-                    step={0.1}
-                    value={trimEnd}
-                    onChange={(e) => setTrimEnd(Number(e.target.value))}
-                    className="w-full accent-rose-400 cursor-pointer"
-                  />
-                </div>
+
+                {timelineMode === "split_clips" ? (
+                  <div className="bg-black border border-zinc-800 rounded-lg p-3 space-y-3">
+                    <div className="flex items-center justify-between text-xs font-mono text-zinc-300">
+                      <span className="font-bold uppercase">
+                        NUMBER OF SPLIT PARTS:
+                      </span>
+                      <div className="flex gap-1.5">
+                        {[2, 3, 4].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => setSplitPartsCount(n)}
+                            className={`px-3 py-1 rounded border text-xs font-mono font-bold cursor-pointer ${
+                              splitPartsCount === n
+                                ? "bg-white text-black border-white"
+                                : "bg-zinc-900 text-zinc-300 border-zinc-700"
+                            }`}
+                          >
+                            {n} PARTS
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {splitPartsCount === 2 && (
+                      <div>
+                        <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
+                          <span>SPLIT TIMESTAMP (PART 1 / PART 2)</span>
+                          <span className="text-rose-400 font-bold">
+                            {formatTimecode(trimEnd)}
+                          </span>
+                        </label>
+                        <input
+                          type="range"
+                          min={0.2}
+                          max={Math.max(0.4, Number(duration.toFixed(1)) - 0.2)}
+                          step={0.1}
+                          value={trimEnd}
+                          onChange={(e) => setTrimEnd(Number(e.target.value))}
+                          className="w-full accent-rose-400 cursor-pointer"
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
+                        <span className="flex items-center gap-1 font-bold uppercase">
+                          <Scissors className="w-3.5 h-3.5 text-rose-400" />
+                          {timelineMode === "cut_out_middle"
+                            ? "CUT OUT START"
+                            : "START TIME"}
+                        </span>
+                        <span>{formatTimecode(trimStart)}</span>
+                      </label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(0, trimEnd - 0.2)}
+                        step={0.1}
+                        value={trimStart}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setTrimStart(val);
+                          if (videoRef.current) videoRef.current.currentTime = val;
+                        }}
+                        className="w-full accent-rose-400 cursor-pointer"
+                      />
+                    </div>
+                    <div>
+                      <label className="flex justify-between text-xs font-mono text-zinc-300 mb-1 tabular-nums">
+                        <span className="flex items-center gap-1 font-bold uppercase">
+                          <Scissors className="w-3.5 h-3.5 text-rose-400" />
+                          {timelineMode === "cut_out_middle"
+                            ? "CUT OUT END"
+                            : "END TIME"}
+                        </span>
+                        <span>{formatTimecode(trimEnd)}</span>
+                      </label>
+                      <input
+                        type="range"
+                        min={Math.min(duration, trimStart + 0.2)}
+                        max={Number(duration.toFixed(1))}
+                        step={0.1}
+                        value={trimEnd}
+                        onChange={(e) => setTrimEnd(Number(e.target.value))}
+                        className="w-full accent-rose-400 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Rotate, Flip & Aspect Crop */}
+              {/* Rotate, Flip, Aspect Ratio & Crop Zoom */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-zinc-800">
                 <div>
                   <label className="text-[11px] font-mono font-bold uppercase text-zinc-400 block mb-1.5">
-                    ROTATE &amp; FLIP
+                    ROTATE &amp; FLIP VIDEO
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {([0, 90, 180, 270] as const).map((deg) => (
@@ -829,17 +1300,24 @@ export default function VideoEditorView({
 
                 <div>
                   <label className="text-[11px] font-mono font-bold uppercase text-zinc-400 block mb-1.5">
-                    ASPECT RATIO CROP
+                    CHANGE ASPECT RATIO &amp; CROP
                   </label>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1.5 mb-2">
                     {(
-                      ["original", "16:9", "9:16", "1:1", "4:3"] as AspectPreset[]
+                      [
+                        "original",
+                        "16:9",
+                        "9:16",
+                        "1:1",
+                        "4:5",
+                        "4:3",
+                      ] as AspectPreset[]
                     ).map((p) => (
                       <button
                         key={p}
                         type="button"
                         onClick={() => setAspectPreset(p)}
-                        className={`px-2.5 py-1.5 rounded border text-xs font-mono font-bold uppercase cursor-pointer ${
+                        className={`px-2 py-1 rounded border text-[11px] font-mono font-bold uppercase cursor-pointer ${
                           aspectPreset === p
                             ? "bg-white text-black border-white"
                             : "bg-black text-zinc-300 border-zinc-800"
@@ -849,27 +1327,285 @@ export default function VideoEditorView({
                       </button>
                     ))}
                   </div>
+                  <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+                    <span>CROP ZOOM:</span>
+                    <input
+                      type="range"
+                      min={100}
+                      max={200}
+                      step={5}
+                      value={cropZoomPct}
+                      onChange={(e) => setCropZoomPct(Number(e.target.value))}
+                      className="flex-1 accent-rose-400 cursor-pointer"
+                    />
+                    <span className="text-white font-bold tabular-nums">
+                      {cropZoomPct}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Resize Video & Change Frame Rate */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-zinc-800">
+                <div>
+                  <label className="text-[11px] font-mono font-bold uppercase text-zinc-400 block mb-1.5">
+                    RESIZE VIDEO RESOLUTION
+                  </label>
+                  <select
+                    value={resizePreset}
+                    onChange={(e) =>
+                      setResizePreset(e.target.value as ResizePreset)
+                    }
+                    className="w-full p-2 bg-black border-2 border-zinc-800 text-white rounded-lg text-xs font-mono"
+                  >
+                    <option value="original">Original Resolution</option>
+                    <option value="1080">1080p Full HD (Max 1920px)</option>
+                    <option value="720">720p HD (Max 1280px)</option>
+                    <option value="480">480p SD (Max 854px)</option>
+                    <option value="360">360p Compact (Max 640px)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-mono font-bold uppercase text-zinc-400 block mb-1.5">
+                    CHANGE FRAME RATE (FPS)
+                  </label>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[12, 15, 24, 30, 60].map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setFps(f)}
+                        className={`py-1.5 rounded border text-xs font-mono font-bold cursor-pointer tabular-nums ${
+                          fps === f
+                            ? "bg-white text-black border-white"
+                            : "bg-black text-zinc-300 border-zinc-800"
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right Column: Color Grading, Speed, Text Overlay & Export */}
+          {/* Right Column: Speed, Reverse, Volume, Text, Watermark, Repair & Export */}
           <div className="lg:col-span-5 space-y-5">
-            <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-5">
+            <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-4">
               <div className="flex items-center gap-2 border-b border-zinc-800 pb-3">
                 <Sliders className="w-4 h-4 text-rose-400" />
                 <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-white">
-                  COLOR GRADING, SPEED &amp; TEXT OVERLAY
+                  SPEED, REVERSE, AUDIO, WATERMARK &amp; COLOR
                 </h2>
               </div>
 
-              {/* Color Sliders */}
-              <div className="space-y-3">
+              {/* Speed & Reverse Video */}
+              <div className="space-y-2.5">
+                <div className="flex justify-between text-xs font-mono text-zinc-300">
+                  <span className="font-bold uppercase">CHANGE VIDEO SPEED</span>
+                  <span className="text-white font-bold tabular-nums">
+                    {playbackSpeed}x
+                  </span>
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {[0.25, 0.5, 0.75, 1, 1.5, 2, 4].map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      onClick={() => {
+                        setPlaybackSpeed(spd);
+                        if (videoRef.current)
+                          videoRef.current.playbackRate = spd;
+                      }}
+                      className={`py-1.5 rounded border text-[11px] font-mono font-bold cursor-pointer tabular-nums ${
+                        playbackSpeed === spd
+                          ? "bg-white text-black border-white"
+                          : "bg-black text-zinc-300 border-zinc-800"
+                      }`}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setReverseVideo((r) => !r)}
+                    className={`p-2.5 rounded-lg border font-mono text-xs font-bold uppercase flex items-center justify-center gap-1.5 cursor-pointer ${
+                      reverseVideo
+                        ? "bg-white text-black border-white"
+                        : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                    }`}
+                  >
+                    <Rewind className="w-3.5 h-3.5" />
+                    <span>{reverseVideo ? "REVERSE VIDEO: ON" : "REVERSE VIDEO"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRepairMode((r) => !r)}
+                    className={`p-2.5 rounded-lg border font-mono text-xs font-bold uppercase flex items-center justify-center gap-1.5 cursor-pointer ${
+                      repairMode
+                        ? "bg-emerald-400 text-black border-emerald-400"
+                        : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                    }`}
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    <span>{repairMode ? "FIX / REMUX: ON" : "FIX BROKEN VIDEO"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Change Volume & Remove Audio */}
+              <div className="pt-2 border-t border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between text-xs font-mono text-zinc-300 tabular-nums">
+                  <span className="font-bold uppercase flex items-center gap-1.5">
+                    <Volume2 className="w-3.5 h-3.5 text-rose-400" />
+                    CHANGE VOLUME / REMOVE AUDIO
+                  </span>
+                  <span className="text-white font-bold">
+                    {muteAudio ? "MUTED (0%)" : `${volumePct}%`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={400}
+                    step={10}
+                    disabled={muteAudio}
+                    value={muteAudio ? 0 : volumePct}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setVolumePct(v);
+                      if (v === 0) setMuteAudio(true);
+                    }}
+                    className="flex-1 accent-rose-400 cursor-pointer disabled:opacity-40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMuteAudio((m) => !m)}
+                    className={`px-2.5 py-1 rounded border text-[11px] font-mono font-bold uppercase cursor-pointer ${
+                      muteAudio
+                        ? "bg-red-500 text-white border-red-400"
+                        : "bg-black text-zinc-300 border-zinc-800 hover:border-white"
+                    }`}
+                  >
+                    {muteAudio ? "UNMUTE" : "REMOVE AUDIO"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Add Text Caption Overlay */}
+              <div className="pt-2 border-t border-zinc-800 space-y-2">
+                <label className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase text-zinc-400">
+                  <Type className="w-3.5 h-3.5 text-rose-400" />
+                  <span>ADD TEXT CAPTION OVERLAY</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Enter text to burn onto video..."
+                    value={overlayText}
+                    onChange={(e) => setOverlayText(e.target.value)}
+                    className="flex-1 p-2 bg-black border-2 border-zinc-800 text-white rounded-lg text-xs font-mono"
+                  />
+                  <select
+                    value={textPosition}
+                    onChange={(e) =>
+                      setTextPosition(e.target.value as TextPosition)
+                    }
+                    className="p-2 bg-black border-2 border-zinc-800 text-white rounded-lg text-xs font-mono"
+                  >
+                    <option value="bottom">Bottom</option>
+                    <option value="center">Center</option>
+                    <option value="top">Top</option>
+                  </select>
+                  <input
+                    type="color"
+                    value={textColor}
+                    onChange={(e) => setTextColor(e.target.value)}
+                    className="w-8 h-8 rounded border border-zinc-700 bg-black cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Add Watermark (Text or Logo Image) */}
+              <div className="pt-2 border-t border-zinc-800 space-y-2">
+                <label className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase text-zinc-400">
+                  <Stamp className="w-3.5 h-3.5 text-rose-400" />
+                  <span>ADD WATERMARK (TEXT OR LOGO IMAGE)</span>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Watermark text..."
+                    value={watermarkText}
+                    onChange={(e) => setWatermarkText(e.target.value)}
+                    className="p-2 bg-black border-2 border-zinc-800 text-white rounded-lg text-xs font-mono"
+                  />
+                  <select
+                    value={watermarkCorner}
+                    onChange={(e) =>
+                      setWatermarkCorner(e.target.value as WatermarkCorner)
+                    }
+                    className="p-2 bg-black border-2 border-zinc-800 text-white rounded-lg text-xs font-mono"
+                  >
+                    <option value="bottom-right">Bottom-Right Corner</option>
+                    <option value="bottom-left">Bottom-Left Corner</option>
+                    <option value="top-right">Top-Right Corner</option>
+                    <option value="top-left">Top-Left Corner</option>
+                    <option value="center">Center Stamp</option>
+                  </select>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  {watermarkLogoFile ? (
+                    <div className="flex items-center justify-between flex-1 px-2.5 py-1.5 bg-black border border-rose-500/50 rounded text-xs font-mono text-rose-300">
+                      <span className="truncate max-w-[160px]">
+                        Logo: {watermarkLogoFile.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setWatermarkLogoFile(null)}
+                        className="text-zinc-400 hover:text-red-400 ml-2 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => logoInputRef.current?.click()}
+                      className="flex-1 py-1.5 px-2.5 bg-black hover:bg-zinc-900 border border-dashed border-zinc-700 rounded text-[11px] font-mono text-zinc-300 cursor-pointer"
+                    >
+                      + UPLOAD LOGO PNG/JPG
+                    </button>
+                  )}
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-400">
+                    <span>OPACITY:</span>
+                    <input
+                      type="range"
+                      min={15}
+                      max={100}
+                      value={watermarkOpacity}
+                      onChange={(e) =>
+                        setWatermarkOpacity(Number(e.target.value))
+                      }
+                      className="w-20 accent-rose-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Color Grading */}
+              <div className="pt-2 border-t border-zinc-800 grid grid-cols-3 gap-2">
                 <div>
-                  <div className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="font-bold uppercase">BRIGHTNESS</span>
-                    <span className="text-white font-bold">{brightness}%</span>
+                  <div className="flex justify-between text-[10px] font-mono text-zinc-400 mb-0.5 tabular-nums">
+                    <span>BRIGHT</span>
+                    <span className="text-white">{brightness}%</span>
                   </div>
                   <input
                     type="range"
@@ -880,11 +1616,10 @@ export default function VideoEditorView({
                     className="w-full accent-rose-400 cursor-pointer"
                   />
                 </div>
-
                 <div>
-                  <div className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="font-bold uppercase">CONTRAST</span>
-                    <span className="text-white font-bold">{contrast}%</span>
+                  <div className="flex justify-between text-[10px] font-mono text-zinc-400 mb-0.5 tabular-nums">
+                    <span>CONTRAST</span>
+                    <span className="text-white">{contrast}%</span>
                   </div>
                   <input
                     type="range"
@@ -895,11 +1630,10 @@ export default function VideoEditorView({
                     className="w-full accent-rose-400 cursor-pointer"
                   />
                 </div>
-
                 <div>
-                  <div className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                    <span className="font-bold uppercase">SATURATION</span>
-                    <span className="text-white font-bold">{saturation}%</span>
+                  <div className="flex justify-between text-[10px] font-mono text-zinc-400 mb-0.5 tabular-nums">
+                    <span>SATURATE</span>
+                    <span className="text-white">{saturation}%</span>
                   </div>
                   <input
                     type="range"
@@ -908,100 +1642,6 @@ export default function VideoEditorView({
                     value={saturation}
                     onChange={(e) => setSaturation(Number(e.target.value))}
                     className="w-full accent-rose-400 cursor-pointer"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <div className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                      <span className="font-bold uppercase">SEPIA</span>
-                      <span>{sepia}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={sepia}
-                      onChange={(e) => setSepia(Number(e.target.value))}
-                      className="w-full accent-rose-400 cursor-pointer"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-xs font-mono text-zinc-300 mb-1">
-                      <span className="font-bold uppercase">BLUR</span>
-                      <span>{blurPx}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={10}
-                      step={0.5}
-                      value={blurPx}
-                      onChange={(e) => setBlurPx(Number(e.target.value))}
-                      className="w-full accent-rose-400 cursor-pointer"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Playback Speed */}
-              <div className="pt-2 border-t border-zinc-800">
-                <label className="flex justify-between text-xs font-mono text-zinc-300 mb-2">
-                  <span className="font-bold uppercase">PLAYBACK SPEED</span>
-                  <span className="text-white font-bold">{playbackSpeed}x</span>
-                </label>
-                <div className="grid grid-cols-6 gap-1.5">
-                  {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
-                    <button
-                      key={spd}
-                      type="button"
-                      onClick={() => {
-                        setPlaybackSpeed(spd);
-                        if (videoRef.current)
-                          videoRef.current.playbackRate = spd;
-                      }}
-                      className={`py-1.5 rounded border text-xs font-mono font-bold cursor-pointer ${
-                        playbackSpeed === spd
-                          ? "bg-white text-black border-white"
-                          : "bg-black text-zinc-300 border-zinc-800"
-                      }`}
-                    >
-                      {spd}x
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Text Caption Overlay */}
-              <div className="pt-2 border-t border-zinc-800 space-y-2.5">
-                <label className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase text-zinc-400">
-                  <Type className="w-3.5 h-3.5 text-rose-400" />
-                  <span>BURN-IN CAPTION TEXT OVERLAY</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="Optional text caption..."
-                  value={overlayText}
-                  onChange={(e) => setOverlayText(e.target.value)}
-                  className="w-full p-2.5 bg-black border-2 border-zinc-800 text-white rounded-lg text-xs font-mono"
-                />
-                <div className="flex items-center gap-2">
-                  <select
-                    value={textPosition}
-                    onChange={(e) =>
-                      setTextPosition(e.target.value as TextPosition)
-                    }
-                    className="flex-1 p-2 bg-black border-2 border-zinc-800 text-white rounded-lg text-xs font-mono"
-                  >
-                    <option value="bottom">Bottom Lower-Third</option>
-                    <option value="center">Center Title</option>
-                    <option value="top">Top Header</option>
-                  </select>
-                  <input
-                    type="color"
-                    value={textColor}
-                    onChange={(e) => setTextColor(e.target.value)}
-                    className="w-10 h-9 rounded border border-zinc-700 bg-black cursor-pointer"
                   />
                 </div>
               </div>
@@ -1026,7 +1666,7 @@ export default function VideoEditorView({
 
               {isProcessing && (
                 <div className="space-y-1.5 pt-2">
-                  <div className="flex justify-between text-[11px] font-mono text-zinc-300">
+                  <div className="flex justify-between text-[11px] font-mono text-zinc-300 tabular-nums">
                     <span>{progressText}</span>
                     <span>{progress}%</span>
                   </div>
@@ -1049,6 +1689,12 @@ export default function VideoEditorView({
                 <span>
                   {isProcessing
                     ? `RENDERING (${progress}%)...`
+                    : timelineMode === "split_clips"
+                    ? `SPLIT VIDEO INTO ${splitPartsCount} CLIPS`
+                    : timelineMode === "cut_out_middle"
+                    ? "CUT OUT PART & EXPORT VIDEO"
+                    : repairMode
+                    ? "FIX & REMUX VIDEO NOW"
                     : "EXPORT EDITED VIDEO"}
                 </span>
               </button>

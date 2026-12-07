@@ -41,12 +41,15 @@ export default function GlobalDropOverlay({ currentView = "home" }: GlobalDropOv
     "unlock_pdf",
     "sign_pdf",
     "passport_photo",
+    "rotate_flip_img",
     "audio_converter",
     "audio_extractor",
     "audio_editor",
+    "compress_audio",
     "video_converter",
     "video_extractor",
     "video_editor",
+    "image_to_video",
   ].includes(currentView);
 
   if (!isGlobalDragging || !isProcessingView) return null;

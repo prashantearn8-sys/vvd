@@ -236,7 +236,7 @@ export default function LockPdfView({
     }
 
     const saved = await outPdf.save({ useObjectStreams: false });
-    return saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength);
+    return new Uint8Array(saved).buffer;
   };
 
   const handleLockPdf = async () => {
