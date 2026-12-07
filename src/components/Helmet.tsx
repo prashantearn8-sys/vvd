@@ -141,15 +141,15 @@ export const ROUTE_METADATA: Record<string, RouteMetadata> = {
     ]
   },
   '/image-to-pdf': {
-    title: 'Image to PDF Converter Online Free — Combine Photos into PDF | MONO-TRANSCODER',
-    description: 'Convert JPG, PNG, and WebP images into a clean multi-page PDF document locally in your browser. Your photos never leave your device.',
-    keywords: 'image to pdf, jpg to pdf, png to pdf, combine photos into pdf free',
-    heading: 'Convert Images to PDF',
-    intro: 'Turn receipt photos, scanned notes, and ID cards into a formatted single- or multi-page PDF locally.',
+    title: 'PDF Maker & Mobile Document Scanner Online Free | MONO-TRANSCODER',
+    description: 'Scan documents with your mobile camera or combine JPG, PNG, and WebP photos into a clean multi-page PDF locally in your browser with Magic Scan & B&W filters.',
+    keywords: 'pdf maker, mobile document scanner, scan to pdf, image to pdf, jpg to pdf, png to pdf, combine photos into pdf free',
+    heading: 'PDF Maker & Document Scanner',
+    intro: 'Scan multi-page receipts, notes, and ID cards with your camera or assemble photos into an A4, Letter, or auto-fit PDF locally.',
     steps: [
-      'Select one or more JPG, PNG, or WebP images and arrange their order.',
-      'Rotate individual images if needed.',
-      'Compile and download your PDF document.'
+      'Scan documents with your mobile camera or select JPG, PNG, or WebP photos.',
+      'Apply Magic Scan, B&W, or Grayscale enhancement, rotate, and reorder pages.',
+      'Choose page size and margins, then create and download your PDF.'
     ]
   },
   '/merge-pdf': {

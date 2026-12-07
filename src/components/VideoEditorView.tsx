@@ -24,6 +24,7 @@ import {
   SplitSquareHorizontal,
   Rewind,
   X,
+  Monitor,
 } from "lucide-react";
 import { saveFile, BulkOutputItem } from "../utils/db";
 import { formatBytes } from "../utils/imageProcessor";
@@ -857,11 +858,32 @@ export default function VideoEditorView({
   };
 
   return (
-    <section
-      className="space-y-6 animate-fade-in"
-      id="video-editor-view"
-      aria-labelledby="video-editor-heading"
-    >
+    <>
+      {!initialPreset && (
+        <section
+          className="md:hidden py-10 px-4 animate-fade-in"
+          aria-label="Desktop and Tablet Only Notice"
+        >
+          <div className="max-w-md mx-auto bg-zinc-950 border border-zinc-800 rounded-2xl p-6 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto text-emerald-400">
+              <Monitor className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h1 className="text-lg font-bold uppercase tracking-tight text-white font-sans">
+                Desktop &amp; Tablet Only
+              </h1>
+              <p className="text-xs font-mono text-zinc-400 leading-relaxed">
+                Video Editor Studio requires a tablet or desktop screen (768px+) for timeline and preview controls. Please open this tool on a tablet or computer.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+      <section
+        className={`${!initialPreset ? "hidden md:block " : ""}space-y-6 animate-fade-in`}
+        id="video-editor-view"
+        aria-labelledby="video-editor-heading"
+      >
       {/* Header */}
       <div className="border-b-2 border-zinc-800 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -1702,6 +1724,7 @@ export default function VideoEditorView({
           </div>
         </div>
       )}
-    </section>
+      </section>
+    </>
   );
 }

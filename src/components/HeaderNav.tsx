@@ -171,8 +171,8 @@ const NAV_ITEMS: NavModuleItem[] = [
   },
   {
     view: "image_to_pdf",
-    label: "Image to PDF",
-    title: "Image to PDF",
+    label: "PDF Maker",
+    title: "PDF Maker",
     category: "PDF",
     path: "/image-to-pdf",
     iconBg: "#c86a42",
@@ -419,10 +419,10 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
     >
       {/* ALWAYS VISIBLE STICKY SITE HEADER */}
       <header
-        className="border-b-2 border-black bg-black/95 backdrop-blur-md pt-safe py-2 sm:py-2.5 px-3 sm:px-5 lg:px-8 shrink-0 shadow-md relative z-20 select-none"
+        className="border-b border-zinc-800/90 bg-black/95 backdrop-blur-md header-safe-y px-4 sm:px-6 lg:px-8 shrink-0 relative z-20 select-none"
         id="site-header"
       >
-        <div className="w-full flex items-center justify-between gap-2.5 sm:gap-4">
+        <div className="w-full flex items-center justify-between gap-3 sm:gap-4 min-h-[42px]">
           <a
             href="/"
             draggable={false}
@@ -432,39 +432,39 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
               closeMenu();
               onSelectView("home");
             }}
-            className="group cursor-pointer text-left hover:opacity-90 transition-opacity flex items-center gap-2.5 sm:gap-3 no-underline min-w-0 select-none"
+            className="group cursor-pointer text-left hover:opacity-95 transition-opacity flex items-center gap-3 no-underline min-w-0 select-none"
             title="MONO-TRANSCODER — Return to Home System Deck"
             aria-label="MONO-TRANSCODER — Return to Home System Deck"
           >
             <BrandLogo
-              size={38}
-              className="w-9 h-9 transition-transform duration-200 group-hover:scale-[1.04]"
+              size={40}
+              className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 transition-transform duration-200 group-hover:scale-[1.04]"
             />
-            <div className="min-w-0">
+            <div className="min-w-0 flex flex-col justify-center">
               {isHome ? (
-                <h1 className="text-base xs:text-lg sm:text-2xl font-extrabold uppercase tracking-tight sm:tracking-tighter font-sans leading-none text-white truncate select-none">
+                <h1 className="text-[15px] xs:text-base sm:text-xl font-extrabold uppercase tracking-tight font-sans leading-tight text-white truncate select-none">
                   MONO-TRANSCODER
                 </h1>
               ) : (
-                <span className="text-base xs:text-lg sm:text-2xl font-extrabold uppercase tracking-tight sm:tracking-tighter font-sans leading-none text-white block truncate select-none">
+                <span className="text-[15px] xs:text-base sm:text-xl font-extrabold uppercase tracking-tight font-sans leading-tight text-white block truncate select-none">
                   MONO-TRANSCODER
                 </span>
               )}
-              <p className="text-[10px] sm:text-[11px] text-zinc-400 font-mono mt-0.5 truncate max-w-[175px] xs:max-w-[230px] sm:max-w-none select-none">
+              <p className="text-[10px] sm:text-[11px] text-zinc-400 font-mono leading-tight mt-0.5 truncate max-w-[180px] xs:max-w-[235px] sm:max-w-none select-none">
                 Private Local Converter · Zero Uploads
               </p>
             </div>
           </a>
 
           {/* Header Action Controls (Theme Toggle, Sign-In / Google Profile Photo, 3-Line Menu) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {/* 1. Light / Dark Theme Toggle Button (Crisp Dual-Icon Morph) */}
             <button
               type="button"
               onClick={(e) => toggleTheme(e)}
               aria-label={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
               title={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
-              className="w-10 h-10 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-700 hover:border-zinc-500 rounded-xl sm:rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden"
+              className="w-10 h-10 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-800 hover:border-zinc-500 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden"
             >
               <span
                 className={`absolute inset-0 flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -496,7 +496,7 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                   disabled={!isAuthReady || isSigningIn}
                   aria-label="Sign in with Google"
                   title="Sign in with Google"
-                  className="w-10 h-10 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-700 hover:border-zinc-500 rounded-xl sm:rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden disabled:opacity-60"
+                  className="w-10 h-10 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-800 hover:border-zinc-500 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden disabled:opacity-60"
                 >
                   <UserIcon className="w-4 h-4 text-zinc-200" />
                 </button>
@@ -511,7 +511,7 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                     aria-expanded={isAccountOpen}
                     aria-label="Open account menu"
                     title={`Signed in as ${displayName}`}
-                    className="w-10 h-10 sm:w-9 sm:h-9 p-0 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-700 hover:border-zinc-400 rounded-xl sm:rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden"
+                    className="w-10 h-10 sm:w-9 sm:h-9 p-0 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-800 hover:border-zinc-500 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden"
                   >
                     {avatarUrl && !avatarError ? (
                       <img
@@ -586,10 +586,10 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                 aria-controls="tools-navigation"
                 aria-label={isNavOpen ? "Hide Tool Navigation" : "Show Tool Navigation"}
                 title={isNavOpen ? "Close Tool Navigation (Esc)" : "Open Tool Navigation"}
-                className={`w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] border active:scale-95 relative overflow-hidden ${
+                className={`w-10 h-10 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] border active:scale-95 relative overflow-hidden ${
                   isNavOpen
                     ? "bg-red-600 hover:bg-red-500 border-red-500 text-white"
-                    : "bg-zinc-900 hover:bg-zinc-800 border-zinc-700 hover:border-zinc-500 text-white"
+                    : "bg-zinc-900 hover:bg-zinc-800 border-zinc-800 hover:border-zinc-500 text-white"
                 }`}
               >
                 <span
@@ -698,7 +698,9 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                               }}
                               aria-current={isActive ? "page" : undefined}
                               aria-label={`Open ${item.title} tool`}
-                              className={`group min-h-[44px] sm:min-h-[38px] px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-mono font-bold border transition-all duration-200 cursor-pointer no-underline flex items-center gap-2.5 hover:translate-x-0.5 active:scale-[0.98] ${
+                              className={`group min-h-[44px] sm:min-h-[38px] px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-mono font-bold border transition-all duration-200 cursor-pointer no-underline ${
+                                item.view === "video_editor" ? "hidden md:flex" : "flex"
+                              } items-center gap-2.5 hover:translate-x-0.5 active:scale-[0.98] ${
                                 isActive
                                   ? "bg-white text-black border-white shadow-[1px_1px_0_0_#ffffff]"
                                   : "bg-black text-zinc-100 border-zinc-800 hover:border-white hover:bg-zinc-900"

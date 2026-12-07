@@ -44,7 +44,7 @@ export default function NotFoundView({ onBack, requestedPath }: NotFoundViewProp
               <li>/compress-image (Image Compressor)</li>
               <li>/compress-pdf (PDF Compressor)</li>
               <li>/convert-image (Image Transcoder)</li>
-              <li>/image-to-pdf (Image to PDF Assembler)</li>
+              <li>/image-to-pdf (PDF Maker &amp; Mobile Scanner)</li>
               <li>/merge-pdf (PDF Page Merger)</li>
               <li>/pdf-to-images (PDF Rasterizer)</li>
               <li>/privacy (Zero-Telemetry Protocol)</li>

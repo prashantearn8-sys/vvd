@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Search,
   ArrowRight,
@@ -313,13 +313,13 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   },
   {
     id: "action-image-to-pdf",
-    title: "Image to PDF",
-    desc: "Combine single or multiple images into a clean, custom-aligned PDF.",
+    title: "PDF Maker",
+    desc: "Scan documents with your mobile camera or combine photos into a crisp A4, Letter, or auto-fit PDF.",
     view: "image_to_pdf",
     path: "/image-to-pdf",
     category: "PDF",
-    tag: "PAGE COMPILER",
-    keywords: "jpg to pdf png to pdf photo to pdf combine images into pdf",
+    tag: "SCANNER & PDF MAKER",
+    keywords: "pdf maker document scanner mobile scanner scan to pdf camscanner image to pdf jpg to pdf png to pdf photo to pdf combine images into pdf",
   },
   {
     id: "action-sign-pdf",
@@ -507,10 +507,30 @@ export default function HomeView({
     onSelectCategory?.(cat);
   };
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)").matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    const update = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener?.("change", update);
+    return () => mq.removeEventListener?.("change", update);
+  }, []);
+
+  const availableActions = useMemo(
+    () =>
+      isMobile
+        ? QUICK_ACTIONS.filter((act) => act.id !== "action-video-editor")
+        : QUICK_ACTIONS,
+    [isMobile]
+  );
 
   const filteredActions = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return QUICK_ACTIONS.filter((act) => {
+    return availableActions.filter((act) => {
       const matchesCategory = selectedCategory === "ALL" || act.category === selectedCategory;
       if (!matchesCategory) return false;
       if (!q) return true;
@@ -522,7 +542,7 @@ export default function HomeView({
         act.keywords.toLowerCase().includes(q)
       );
     });
-  }, [searchQuery, selectedCategory]);
+  }, [availableActions, searchQuery, selectedCategory]);
 
   const handleCardClick = (e: React.MouseEvent<HTMLAnchorElement>, action: QuickActionItem) => {
     e.preventDefault();
@@ -576,11 +596,11 @@ export default function HomeView({
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 onCopy={(e) => e.preventDefault()}
-                className="w-full min-h-[44px] sm:min-h-[38px] py-2.5 sm:py-2 px-3 pl-9 sm:pl-9 pr-9 bg-zinc-950 border-2 border-zinc-800 hover:border-zinc-700 text-white rounded-xl sm:rounded-lg text-sm sm:text-xs font-mono placeholder:text-zinc-500 focus:outline-none focus:border-white transition-colors"
+                className="w-full h-11 sm:h-10 pl-10 pr-9 bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-white rounded-xl sm:rounded-lg text-sm sm:text-xs leading-normal font-mono placeholder:text-zinc-500 focus:outline-none focus:border-white transition-colors"
                 aria-label="Search available tools and file types"
               />
               <Search
-                className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
               {searchQuery && (
@@ -640,7 +660,7 @@ export default function HomeView({
             <span className="truncate">100% Local · Zero Uploads</span>
           </span>
           <span className="text-zinc-400 text-[11px] shrink-0 tabular-nums">
-            <strong className="text-white">{filteredActions.length}</strong> / {QUICK_ACTIONS.length} tools
+            <strong className="text-white">{filteredActions.length}</strong> / {availableActions.length} tools
           </span>
         </div>
       </div>
@@ -669,10 +689,10 @@ export default function HomeView({
                   <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3.5">
                     <ModuleIconBadge view={action.view} size="md" />
                   </div>
-                  <h3 className="font-sans font-bold text-[13px] sm:text-base tracking-tight text-white mb-1.5 leading-snug transition-colors duration-150 line-clamp-2 min-h-[2.25rem] sm:min-h-0 select-none">
+                  <h3 className="font-sans font-bold text-[13px] sm:text-base tracking-tight text-white mb-3 sm:mb-1.5 leading-snug transition-colors duration-150 line-clamp-2 min-h-[2.25rem] sm:min-h-0 select-none">
                     {action.title}
                   </h3>
-                  <p className="text-[11px] sm:text-xs text-zinc-400 font-mono leading-relaxed sm:leading-snug mb-3.5 sm:mb-4 line-clamp-2 sm:line-clamp-3 select-none">
+                  <p className="hidden sm:block text-xs text-zinc-400 font-mono leading-snug mb-4 sm:line-clamp-3 select-none">
                     {action.desc}
                   </p>
                 </div>
@@ -704,7 +724,7 @@ export default function HomeView({
                   animationDelay: `${Math.min(idx * 6, 60)}ms`,
                 }}
                 aria-label={`Open ${action.title}`}
-                className="module-card-interactive animate-card-enter min-h-[64px] bg-black border-2 border-zinc-800 rounded-2xl sm:rounded-xl p-3.5 hover:border-white flex items-center justify-between gap-3 group cursor-pointer hover:bg-zinc-950 no-underline text-inherit shadow-[2px_2px_0_0_#27272a] hover:shadow-[3px_3px_0_0_#ffffff] active:scale-[0.99] select-none"
+                className="module-card-interactive animate-card-enter min-h-[58px] sm:min-h-[64px] bg-black border-2 border-zinc-800 rounded-2xl sm:rounded-xl p-3 sm:p-3.5 hover:border-white flex items-center justify-between gap-3 group cursor-pointer hover:bg-zinc-950 no-underline text-inherit shadow-[2px_2px_0_0_#27272a] hover:shadow-[3px_3px_0_0_#ffffff] active:scale-[0.99] select-none"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <ModuleIconBadge view={action.view} size="md" />
@@ -717,7 +737,7 @@ export default function HomeView({
                         · {action.tag}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-400 font-mono truncate mt-0.5 select-none">
+                    <p className="hidden sm:block text-xs text-zinc-400 font-mono truncate mt-0.5 select-none">
                       {action.desc}
                     </p>
                   </div>

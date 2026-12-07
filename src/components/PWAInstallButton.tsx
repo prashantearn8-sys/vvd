@@ -127,7 +127,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = "b
 
       {/* 1-Click Native Install Prompt Banner (shown after opening standalone browser tab with ?install=1) */}
       {showReadyBanner && isInstallable && (
-        <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md bg-zinc-950 border border-emerald-500/50 rounded-xl p-3.5 shadow-2xl flex items-center justify-between gap-3">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md bg-zinc-950 border border-emerald-500/50 rounded-xl p-3.5 shadow-2xl flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <BrandLogo size={34} className="w-8 h-8 shrink-0" />
             <div className="min-w-0">

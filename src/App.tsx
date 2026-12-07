@@ -13,7 +13,6 @@ import Helmet from "./components/Helmet";
 import OfflineIndicator from "./components/OfflineIndicator";
 import BrandLogo from "./components/BrandLogo";
 import PWAInstallButton from "./components/PWAInstallButton";
-import MobileBottomNav, { ToolCategoryFilter } from "./components/MobileBottomNav";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
 import { FileDropProvider } from "./context/FileDropContext";
@@ -110,7 +109,6 @@ export default function App() {
     typeof window !== "undefined" ? resolvePresetFromPath(window.location.pathname) : undefined
   );
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [homeCategory, setHomeCategory] = useState<ToolCategoryFilter>("ALL");
   const [routedFiles, setRoutedFiles] = useState<File[] | null>(null);
   const [isContactOpen, setIsContactOpen] = useState<boolean>(false);
   const [copiedEmail, setCopiedEmail] = useState<boolean>(false);
@@ -250,8 +248,6 @@ export default function App() {
                       searchQuery={searchQuery}
                       onSearchChange={setSearchQuery}
                       onSelectView={handleSelectView}
-                      selectedCategory={homeCategory}
-                      onSelectCategory={setHomeCategory}
                     />
                   )}
 
@@ -593,7 +589,7 @@ export default function App() {
                 id="application-footer"
                 onCopy={(e) => e.preventDefault()}
                 onCut={(e) => e.preventDefault()}
-                className="border-t border-zinc-800/80 pt-5 pb-24 md:py-5 px-3 sm:px-5 lg:px-8 mt-auto bg-black select-none"
+                className="border-t border-zinc-800/80 py-5 px-3 sm:px-5 lg:px-8 mt-auto bg-black select-none"
               >
                 <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] font-mono text-zinc-400 select-none">
                   <div className="flex items-center gap-2">
@@ -730,18 +726,6 @@ export default function App() {
                 />
               )}
               <OfflineIndicator />
-              <MobileBottomNav
-                currentView={currentView}
-                selectedCategory={homeCategory}
-                onSelectCategory={(category) => {
-                  setHomeCategory(category);
-                  if (currentView !== "home") {
-                    handleSelectView("home");
-                  } else {
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }
-                }}
-              />
             </div>
           </FileDropProvider>
         </AuthProvider>

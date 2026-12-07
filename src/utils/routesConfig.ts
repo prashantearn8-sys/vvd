@@ -90,7 +90,7 @@ export const ROUTE_DEFINITIONS: RouteDefinition[] = [
   {
     view: 'image_to_pdf',
     canonicalPath: '/image-to-pdf',
-    aliases: ['/image_to_pdf', '/img_to_pdf', '/jpg-to-pdf', '/png-to-pdf', '/photos-to-pdf'],
+    aliases: ['/pdf-maker', '/scan-to-pdf', '/document-scanner', '/image_to_pdf', '/img_to_pdf', '/jpg-to-pdf', '/png-to-pdf', '/photos-to-pdf'],
     sitemapPriority: 0.95,
     sitemapChangefreq: 'weekly',
     indexable: true,
