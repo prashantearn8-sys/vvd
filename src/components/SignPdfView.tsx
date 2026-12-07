@@ -31,7 +31,7 @@ import "@fontsource/dancing-script/700.css";
 import "@fontsource/great-vibes/400.css";
 import "@fontsource/sacramento/400.css";
 import { PDFDocument } from "pdf-lib";
-import { formatBytes, yieldFrame } from "../utils/imageProcessor";
+import { yieldFrame } from "../utils/imageProcessor";
 import { saveFile } from "../utils/db";
 import { loadPdfJsLibrary } from "../utils/pdfProcessor";
 import { sanitizeFilename } from "../utils/sanitizer";
@@ -359,6 +359,10 @@ export default function SignPdfView({
   const { user, isAuthReady } = useAuth();
 
   const [file, setFile] = useState<File | null>(null);
+  const [docType, setDocType] = useState<"pdf" | "image">("pdf");
+  const [imageExportFormat, setImageExportFormat] = useState<
+    "png" | "jpeg" | "pdf"
+  >("png");
   const [totalPages, setTotalPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pagePreviewUrl, setPagePreviewUrl] = useState<string | null>(null);
@@ -366,6 +370,7 @@ export default function SignPdfView({
   const [unlockedPassword, setUnlockedPassword] = useState<string | undefined>(
     undefined
   );
+  const imageObjectUrlRef = useRef<string | null>(null);
 
   // Controls whether the Signature Studio (Draw / Type / Image) is open or closed (showing Recent Signatures)
   const [isStudioOpen, setIsStudioOpen] = useState<boolean>(true);
@@ -402,7 +407,7 @@ export default function SignPdfView({
   const [thresholdMethod, setThresholdMethod] =
     useState<ThresholdMethod>("otsu");
   const [morphClose, setMorphClose] = useState<boolean>(true);
-  const [recolorUploadInk, setRecolorUploadInk] = useState<boolean>(false);
+  const recolorUploadInk = true;
 
   // Active generated signature image inside the studio
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
@@ -424,9 +429,9 @@ export default function SignPdfView({
   const [activeSigId, setActiveSigId] = useState<string | null>(null);
   const lastEditedSigIdRef = useRef<string | null>(null);
 
-  const [isLoadingPdf, setIsLoadingPdf] = useState<boolean>(false);
+  const [, setIsLoadingPdf] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [isPageDropOver, setIsPageDropOver] = useState<boolean>(false);
 
@@ -739,8 +744,6 @@ export default function SignPdfView({
             strokeBoost: isStudioOpen ? strokeBoost : item.strokeBoost,
             recolorUploadInk: isStudioOpen
               ? removeBg
-                ? recolorUploadInk
-                : false
               : item.recolorUploadInk,
           };
         });
@@ -794,7 +797,7 @@ export default function SignPdfView({
           bgThreshold,
           inkContrast,
           strokeBoost,
-          recolorUploadInk: removeBg ? recolorUploadInk : false,
+          recolorUploadInk: removeBg,
         },
       ];
     });
@@ -862,7 +865,6 @@ export default function SignPdfView({
         setBgThreshold(sig.bgThreshold);
         setInkContrast(sig.inkContrast ?? 10);
         setStrokeBoost(sig.strokeBoost ?? 0);
-        setRecolorUploadInk(sig.removeBg ? sig.recolorUploadInk : false);
         setSignatureDataUrl(sig.dataUrl || null);
       }
 
@@ -1026,7 +1028,7 @@ export default function SignPdfView({
                 bgThreshold: 55,
                 inkContrast: 10,
                 strokeBoost: 0,
-                recolorUploadInk: false,
+                recolorUploadInk: true,
               };
             })
             .filter((item) => item.dataUrl.length >= SIG_DATA_URL_MIN_LENGTH);
@@ -1106,7 +1108,7 @@ export default function SignPdfView({
         bgThreshold,
         inkContrast,
         strokeBoost,
-        recolorUploadInk: removeBg ? recolorUploadInk : false,
+        recolorUploadInk: removeBg,
       };
       setSavedSignatures((prev) =>
         prev.some((s) => s.dataUrl === signatureDataUrl)
@@ -1130,7 +1132,6 @@ export default function SignPdfView({
     setRawUploadedSigDataUrl(null);
     setUploadSourceImg(null);
     setRemoveBg(true);
-    setRecolorUploadInk(false);
     setSignatureDataUrl(null);
     hasDrawnStrokesRef.current = false;
     setHasDrawnStrokes(false);
@@ -1272,7 +1273,7 @@ export default function SignPdfView({
         bgThreshold,
         inkContrast,
         strokeBoost,
-        recolorUploadInk: removeBg ? recolorUploadInk : false,
+        recolorUploadInk: removeBg,
       };
       isSwitchingActiveSigRef.current = true;
       lastEditedSigIdRef.current = newId;
@@ -1310,7 +1311,7 @@ export default function SignPdfView({
             10,
             "otsu",
             true,
-            false,
+            true,
             "#000000"
           ).then((processedDataUrl) => {
             const newId = `sig_${Date.now()}_${placedSignatures.length + 1}`;
@@ -1334,7 +1335,7 @@ export default function SignPdfView({
               bgThreshold: 55,
               inkContrast: 10,
               strokeBoost: 0,
-              recolorUploadInk: false,
+              recolorUploadInk: true,
             };
             isSwitchingActiveSigRef.current = true;
             lastEditedSigIdRef.current = newId;
@@ -1357,7 +1358,7 @@ export default function SignPdfView({
                 bgThreshold: 55,
                 inkContrast: 10,
                 strokeBoost: 0,
-                recolorUploadInk: false,
+                recolorUploadInk: true,
               };
               setSavedSignatures((prev) =>
                 prev.some((s) => s.dataUrl === processedDataUrl)
@@ -1488,17 +1489,26 @@ export default function SignPdfView({
       const isPdf =
         selectedFile.type === "application/pdf" ||
         selectedFile.name.toLowerCase().endsWith(".pdf");
-      if (!isPdf) {
+      const isImage =
+        selectedFile.type.startsWith("image/") ||
+        /\.(png|jpe?g|webp|bmp|gif|avif)$/i.test(selectedFile.name);
+
+      if (!isPdf && !isImage) {
         showToast(
-          `Invalid file type: ${selectedFile.name}. Please select a valid PDF document (.pdf).`,
+          `Invalid file type: ${selectedFile.name}. Please select a PDF or image file (PDF, JPG, PNG, WEBP).`,
           "error"
         );
         return;
       }
 
       if (selectedFile.size > 500 * 1024 * 1024) {
-        showToast("PDF file exceeds the 500MB safe in-browser limit.", "error");
+        showToast("File exceeds the 500MB safe in-browser limit.", "error");
         return;
+      }
+
+      if (imageObjectUrlRef.current) {
+        URL.revokeObjectURL(imageObjectUrlRef.current);
+        imageObjectUrlRef.current = null;
       }
 
       setFile(selectedFile);
@@ -1510,6 +1520,46 @@ export default function SignPdfView({
       lastEditedSigIdRef.current = null;
       setIsStudioOpen(savedSignatures.length === 0);
 
+      if (isImage) {
+        try {
+          const objUrl = URL.createObjectURL(selectedFile);
+          const dims = await new Promise<{ w: number; h: number }>(
+            (resolve, reject) => {
+              const img = new Image();
+              img.onload = () =>
+                resolve({
+                  w: img.naturalWidth || 1000,
+                  h: img.naturalHeight || 1000,
+                });
+              img.onerror = () =>
+                reject(new Error("Could not decode image file."));
+              img.src = objUrl;
+            }
+          );
+          imageObjectUrlRef.current = objUrl;
+          setDocType("image");
+          setImageExportFormat(
+            selectedFile.type === "image/jpeg" ||
+              /\.jpe?g$/i.test(selectedFile.name)
+              ? "jpeg"
+              : "png"
+          );
+          setPageAspectRatio(dims.w / Math.max(1, dims.h));
+          setTotalPages(1);
+          setCurrentPage(1);
+          setPagePreviewUrl(objUrl);
+        } catch (err: any) {
+          logger.error("Failed loading image for signing:", err);
+          showToast(`Could not load image: ${err?.message || err}`, "error");
+          setFile(null);
+          setTotalPages(0);
+        } finally {
+          setIsLoadingPdf(false);
+        }
+        return;
+      }
+
+      setDocType("pdf");
       let pdfDocument: any = null;
 
       try {
@@ -1566,6 +1616,14 @@ export default function SignPdfView({
   );
 
   useEffect(() => {
+    return () => {
+      if (imageObjectUrlRef.current) {
+        URL.revokeObjectURL(imageObjectUrlRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (initialFile) {
       handleLoadPdfFile(initialFile);
     }
@@ -1583,10 +1641,15 @@ export default function SignPdfView({
   }, [registerDropHandler, handleLoadPdfFile]);
 
   useEffect(() => {
-    if (file && currentPage >= 1 && currentPage <= totalPages) {
+    if (
+      file &&
+      docType === "pdf" &&
+      currentPage >= 1 &&
+      currentPage <= totalPages
+    ) {
       renderPagePreview(file, currentPage, unlockedPassword);
     }
-  }, [file, currentPage, totalPages, unlockedPassword, renderPagePreview]);
+  }, [file, docType, currentPage, totalPages, unlockedPassword, renderPagePreview]);
 
   // Render TYPE signature with authentic handwritten font
   useEffect(() => {
@@ -1699,7 +1762,7 @@ export default function SignPdfView({
         inkContrast,
         thresholdMethod,
         morphClose,
-        removeBg && recolorUploadInk,
+        removeBg,
         inkColor
       ).then((processedUrl) => {
         if (!cancelled) {
@@ -2139,6 +2202,159 @@ export default function SignPdfView({
         return sig.pageNumber === pageNum;
       };
 
+      const cleanName = sanitizeFilename(file.name.replace(/\.[^/.]+$/, ""));
+
+      // Handle Image Document Signing (Export at full native resolution as PNG, JPG, or PDF)
+      if (docType === "image") {
+        setProgressMsg("STAMPING_SIGNATURES_ONTO_IMAGE...");
+        const srcUrl = URL.createObjectURL(file);
+        try {
+          const baseImg = await new Promise<HTMLImageElement>(
+            (resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = () =>
+                reject(new Error("Could not decode source image for export."));
+              img.src = srcUrl;
+            }
+          );
+
+          const imgW = baseImg.naturalWidth || 1000;
+          const imgH = baseImg.naturalHeight || 1000;
+
+          if (imageExportFormat === "pdf") {
+            const outPdf = await PDFDocument.create();
+            const bgCanvas = document.createElement("canvas");
+            bgCanvas.width = imgW;
+            bgCanvas.height = imgH;
+            const bgCtx = bgCanvas.getContext("2d");
+            if (bgCtx) {
+              bgCtx.drawImage(baseImg, 0, 0, imgW, imgH);
+            }
+            const pngBgBlob: Blob = await new Promise((res, rej) =>
+              bgCanvas.toBlob(
+                (b) => (b ? res(b) : rej(new Error("Failed to encode image."))),
+                "image/png"
+              )
+            );
+            const embeddedBg = await outPdf.embedPng(
+              await pngBgBlob.arrayBuffer()
+            );
+            const page = outPdf.addPage([imgW, imgH]);
+            page.drawImage(embeddedBg, {
+              x: 0,
+              y: 0,
+              width: imgW,
+              height: imgH,
+            });
+
+            for (const decoded of decodedSigs) {
+              const embeddedSig = await outPdf.embedPng(decoded.pngBytes);
+              const { sigItem, baseAspect, rotScaleW, rotScaleH } = decoded;
+              const baseDrawW = imgW * sigItem.widthRatio;
+              const baseDrawH = baseDrawW * baseAspect;
+              const drawW = baseDrawW * rotScaleW;
+              const drawH = baseDrawH * rotScaleH;
+              const pdfX = sigItem.posX * imgW - drawW / 2;
+              const pdfY = (1 - sigItem.posY) * imgH - drawH / 2;
+              page.drawImage(embeddedSig, {
+                x: pdfX,
+                y: pdfY,
+                width: drawW,
+                height: drawH,
+              });
+            }
+
+            const pdfBytes = await outPdf.save({
+              useObjectStreams: false,
+              updateFieldAppearances: false,
+            });
+            const outBlob = new Blob([pdfBytes], { type: "application/pdf" });
+            await saveFile("sign_pdf", {
+              blob: outBlob,
+              filename: `${cleanName}_signed.pdf`,
+              size: outBlob.size,
+              format: "application/pdf",
+              originalName: sanitizeFilename(file.name),
+              originalSize: file.size,
+            });
+          } else {
+            const outCanvas = document.createElement("canvas");
+            outCanvas.width = imgW;
+            outCanvas.height = imgH;
+            const ctx = outCanvas.getContext("2d");
+            if (!ctx) throw new Error("Canvas context unavailable.");
+
+            if (imageExportFormat === "jpeg") {
+              ctx.fillStyle = "#FFFFFF";
+              ctx.fillRect(0, 0, imgW, imgH);
+            }
+            ctx.drawImage(baseImg, 0, 0, imgW, imgH);
+
+            for (const decoded of decodedSigs) {
+              const { sigItem, baseAspect } = decoded;
+              const sigImg = await new Promise<HTMLImageElement>(
+                (resolve, reject) => {
+                  const im = new Image();
+                  im.onload = () => resolve(im);
+                  im.onerror = () =>
+                    reject(new Error("Could not load signature overlay."));
+                  im.src = sigItem.dataUrl;
+                }
+              );
+              const baseDrawW = imgW * sigItem.widthRatio;
+              const baseDrawH = baseDrawW * baseAspect;
+              const cx = sigItem.posX * imgW;
+              const cy = sigItem.posY * imgH;
+              const rad = ((sigItem.rotation ?? 0) * Math.PI) / 180;
+
+              ctx.save();
+              ctx.translate(cx, cy);
+              ctx.rotate(rad);
+              ctx.drawImage(
+                sigImg,
+                -baseDrawW / 2,
+                -baseDrawH / 2,
+                baseDrawW,
+                baseDrawH
+              );
+              ctx.restore();
+            }
+
+            const outMime =
+              imageExportFormat === "jpeg" ? "image/jpeg" : "image/png";
+            const outExt = imageExportFormat === "jpeg" ? "jpg" : "png";
+            const outBlob: Blob = await new Promise((res, rej) =>
+              outCanvas.toBlob(
+                (b) =>
+                  b ? res(b) : rej(new Error("Failed to encode signed image.")),
+                outMime,
+                0.96
+              )
+            );
+            await saveFile("sign_pdf", {
+              blob: outBlob,
+              filename: `${cleanName}_signed.${outExt}`,
+              size: outBlob.size,
+              format: outMime,
+              originalName: sanitizeFilename(file.name),
+              originalSize: file.size,
+            });
+          }
+
+          showToast(
+            `Image signed with ${validPlacedSignatures.length} signature${
+              validPlacedSignatures.length > 1 ? "s" : ""
+            } and exported successfully.`,
+            "success"
+          );
+          onSuccess();
+          return;
+        } finally {
+          URL.revokeObjectURL(srcUrl);
+        }
+      }
+
       let outputPdfBytes: Uint8Array;
       let canUseLosslessPdfLib = !unlockedPassword;
       let pdfDoc: PDFDocument | null = null;
@@ -2282,7 +2498,6 @@ export default function SignPdfView({
       }
 
       const outBlob = new Blob([outputPdfBytes], { type: "application/pdf" });
-      const cleanName = sanitizeFilename(file.name.replace(/\.[^/.]+$/, ""));
       const defaultFilename = `${cleanName}_monotranscoder`;
 
       await saveFile("sign_pdf", {
@@ -2295,15 +2510,15 @@ export default function SignPdfView({
       });
 
       showToast(
-        `PDF signed with ${validPlacedSignatures.length} signature${
+        `Document signed with ${validPlacedSignatures.length} signature${
           validPlacedSignatures.length > 1 ? "s" : ""
         } and exported successfully.`,
         "success"
       );
       onSuccess();
     } catch (err: any) {
-      logger.error("Sign PDF error:", err);
-      showToast(`Failed to sign PDF: ${err?.message || err}`, "error");
+      logger.error("Sign Document error:", err);
+      showToast(`Failed to sign document: ${err?.message || err}`, "error");
     } finally {
       setIsProcessing(false);
       setProgressMsg("");
@@ -2322,10 +2537,10 @@ export default function SignPdfView({
             id="sign-pdf-heading"
             className="text-xl font-bold uppercase tracking-tight text-white font-sans"
           >
-            Sign PDF Document
+            Sign Document (PDF &amp; Images)
           </h1>
           <p className="text-xs text-zinc-400 font-mono">
-            Draw, type with calligraphic fonts, or upload &amp; extract signature images. Note: This tool stamps a visual signature image onto the PDF and does not apply a cryptographic (PKI/X.509) certificate.
+            Sign PDFs and images (JPG, PNG, WEBP) locally. Draw, type with calligraphic fonts, or upload &amp; extract signature images. Note: This tool stamps a visual signature and does not apply a cryptographic (PKI/X.509) certificate.
           </p>
         </div>
       </div>
@@ -2335,7 +2550,7 @@ export default function SignPdfView({
           id="sign-pdf-drag-drop"
           role="button"
           tabIndex={0}
-          aria-label="Upload PDF file to sign. Drag and drop or press enter to browse."
+          aria-label="Upload PDF or image file to sign. Drag and drop or press enter to browse."
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragOver(true);
@@ -2368,18 +2583,18 @@ export default function SignPdfView({
               const f = e.target.files?.[0];
               if (f) handleLoadPdfFile(f);
             }}
-            accept="application/pdf,.pdf"
+            accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/bmp,.png,.jpg,.jpeg,.webp"
             className="hidden"
-            aria-label="Select PDF Document"
+            aria-label="Select PDF or Image Document"
           />
           <div className="mx-auto mb-4 flex items-center justify-center">
             <ModuleIconBadge view="sign_pdf" size="lg" />
           </div>
           <h3 className="font-sans font-bold text-base uppercase mb-1 text-white">
-            DRAG AND DROP OR BROWSE PDF TO SIGN
+            DRAG AND DROP OR BROWSE PDF OR IMAGE TO SIGN
           </h3>
           <p className="text-[11px] text-zinc-400 font-mono max-w-sm mx-auto mb-4 uppercase">
-            Create handwritten, typed, or extracted image signatures, rotate &amp; stamp them onto your PDF in RAM.
+            Create handwritten, typed, or extracted image signatures, rotate &amp; stamp them onto PDFs or images (JPG, PNG, WEBP) locally.
           </p>
           <button
             type="button"
@@ -2388,9 +2603,9 @@ export default function SignPdfView({
               fileInputRef.current?.click();
             }}
             className="px-4 py-2 bg-white text-black font-mono font-bold text-xs uppercase hover:bg-zinc-200 transition-all shadow-[2px_2px_0px_0px_#ffffff] cursor-pointer rounded"
-            aria-label="Select PDF File"
+            aria-label="Select PDF or Image File"
           >
-            SELECT_PDF_FILE
+            SELECT_DOCUMENT_OR_IMAGE
           </button>
         </div>
       ) : (
@@ -2399,45 +2614,55 @@ export default function SignPdfView({
           <div className="lg:col-span-7 bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
               <div className="font-mono text-xs font-bold uppercase text-white">
-                PAGE PLACEMENT VIEWPORT (CLICK PAGE TO DESELECT // DRAG TO MOVE OR ROTATE)
+                {docType === "image"
+                  ? "IMAGE SIGNING VIEWPORT (CLICK IMAGE TO DESELECT // DRAG TO MOVE OR ROTATE)"
+                  : "DOCUMENT PLACEMENT VIEWPORT (CLICK PAGE TO DESELECT // DRAG TO MOVE OR ROTATE)"}
               </div>
 
-              <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700 rounded disabled:opacity-30 cursor-pointer"
-                  aria-label="Previous Page"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="text-zinc-300 px-2 font-mono">
-                  PAGE <strong className="text-emerald-400 font-bold">{currentPage}</strong> / <span className="text-zinc-400">{totalPages}</span>
+              {docType === "image" ? (
+                <span className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 rounded font-mono text-[11px] font-bold text-emerald-400 uppercase">
+                  IMAGE CANVAS
                 </span>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages}
-                  onClick={() =>
-                    setCurrentPage((p) => Math.min(totalPages, p + 1))
-                  }
-                  className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700 rounded disabled:opacity-30 cursor-pointer"
-                  aria-label="Next Page"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
+              ) : (
+                <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
+                  <button
+                    type="button"
+                    disabled={currentPage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700 rounded disabled:opacity-30 cursor-pointer"
+                    aria-label="Previous Page"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="text-zinc-300 px-2 font-mono">
+                    PAGE <strong className="text-emerald-400 font-bold">{currentPage}</strong> / <span className="text-zinc-400">{totalPages}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentPage >= totalPages}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(totalPages, p + 1))
+                    }
+                    className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700 rounded disabled:opacity-30 cursor-pointer"
+                    aria-label="Next Page"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Placed Signatures Manager Bar on PDF */}
+            {/* Placed Signatures Manager Bar */}
             <div className="bg-black border border-zinc-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] font-mono font-bold uppercase text-zinc-400 mr-1">
-                  PLACED ON PDF ({validPlacedSignatures.length}):
+                  PLACED ON {docType === "image" ? "IMAGE" : "DOCUMENT"} ({validPlacedSignatures.length}):
                 </span>
                 {validPlacedSignatures.length === 0 ? (
                   <span className="text-[11px] font-mono text-zinc-500">
-                    Create or click a signature on the right to place on Page {currentPage}
+                    {docType === "image"
+                      ? "Create or click a signature on the right to place on this image"
+                      : `Create or click a signature on the right to place on Page ${currentPage}`}
                   </span>
                 ) : (
                   validPlacedSignatures.map((sig, idx) => {
@@ -3048,15 +3273,7 @@ export default function SignPdfView({
                           </div>
                           <button
                             type="button"
-                            onClick={() =>
-                              setRemoveBg((prev) => {
-                                const next = !prev;
-                                if (!next) {
-                                  setRecolorUploadInk(false);
-                                }
-                                return next;
-                              })
-                            }
+                            onClick={() => setRemoveBg((prev) => !prev)}
                             className={`px-3 py-1.5 rounded font-mono text-[10px] font-bold uppercase border cursor-pointer transition-all shrink-0 ${
                               removeBg
                                 ? "bg-white text-black border-white"
@@ -3167,60 +3384,32 @@ export default function SignPdfView({
                               </button>
                             </div>
 
-                            {/* Recolor Signature Toggle (Only visible when Remove BG is ON) */}
-                            <div className="pt-2 border-t border-zinc-900 space-y-2.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setRecolorUploadInk((prev) => !prev)
-                                }
-                                className="flex items-center gap-2 text-[11px] font-mono text-zinc-200 cursor-pointer"
-                              >
-                                <span
-                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                                    recolorUploadInk
-                                      ? "bg-white border-white text-black"
-                                      : "bg-black border-zinc-600"
-                                  }`}
-                                >
-                                  {recolorUploadInk && (
-                                    <Check className="w-3 h-3" />
-                                  )}
-                                </span>
-                                <span className="font-bold uppercase">
-                                  RECOLOR SIGNATURE INK
-                                </span>
-                              </button>
-
-                              {/* Ink Color Selector shown directly below Recolor Signature */}
-                              {recolorUploadInk && (
-                                <div className="space-y-1.5 pl-6">
-                                  <label className="block text-[10px] font-mono font-bold uppercase text-zinc-400">
-                                    INK COLOR:
-                                  </label>
-                                  <div className="grid grid-cols-4 gap-1.5">
-                                    {INK_COLOR_LABELS.map((item) => (
-                                      <button
-                                        key={item.color}
-                                        type="button"
-                                        onClick={() => setInkColor(item.color)}
-                                        className={`py-1.5 px-2 rounded border font-mono text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                                          inkColor === item.color
-                                            ? "bg-zinc-900 border-white text-white"
-                                            : "bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-600"
-                                        }`}
-                                      >
-                                        <span
-                                          className={`w-2.5 h-2.5 rounded-full border shrink-0 ${item.dotClass}`}
-                                        />
-                                        <span>
-                                          {item.label.replace("_INK", "")}
-                                        </span>
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
+                            {/* Recolor Signature Ink (Always ON by default when Remove BG is active) */}
+                            <div className="pt-2 border-t border-zinc-900 space-y-1.5">
+                              <label className="block text-[10px] font-mono font-bold uppercase text-zinc-300">
+                                RECOLOR SIGNATURE INK:
+                              </label>
+                              <div className="grid grid-cols-4 gap-1.5">
+                                {INK_COLOR_LABELS.map((item) => (
+                                  <button
+                                    key={item.color}
+                                    type="button"
+                                    onClick={() => setInkColor(item.color)}
+                                    className={`py-1.5 px-2 rounded border font-mono text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                                      inkColor === item.color
+                                        ? "bg-zinc-900 border-white text-white"
+                                        : "bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-600"
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-2.5 h-2.5 rounded-full border shrink-0 ${item.dotClass}`}
+                                    />
+                                    <span>
+                                      {item.label.replace("_INK", "")}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
                             </div>
                           </div>
                         )}
@@ -3417,17 +3606,51 @@ export default function SignPdfView({
               </div>
             )}
 
+            {docType === "image" && (
+              <div className="space-y-1.5 pt-3 border-t border-zinc-800">
+                <label className="block text-[10px] font-mono font-bold uppercase text-zinc-400">
+                  SIGNED OUTPUT FORMAT:
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "png", label: "PNG IMAGE" },
+                      { id: "jpeg", label: "JPG IMAGE" },
+                      { id: "pdf", label: "PDF DOC" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setImageExportFormat(opt.id)}
+                      className={`py-2 px-2 rounded border font-mono text-[11px] font-bold uppercase cursor-pointer transition-colors ${
+                        imageExportFormat === opt.id
+                          ? "bg-white text-black border-white"
+                          : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleApplySignatureAndExport}
               disabled={validPlacedSignatures.length === 0 || isProcessing}
-              aria-label="Sign and Export PDF Now"
+              aria-label="Sign and Export Document Now"
               className="w-full py-3.5 bg-white text-black hover:bg-zinc-200 border-2 border-white font-sans font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-[3px_3px_0px_0px_#ffffff] active:translate-y-0.5 rounded transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Zap className="w-4 h-4" />
               <span>
                 {validPlacedSignatures.length > 0
-                  ? `SIGN & EXPORT PDF NOW (${validPlacedSignatures.length} SIG${
+                  ? `SIGN & EXPORT ${
+                      docType === "image"
+                        ? imageExportFormat.toUpperCase()
+                        : "DOCUMENT"
+                    } NOW (${validPlacedSignatures.length} SIG${
                       validPlacedSignatures.length > 1 ? "S" : ""
                     })`
                   : "CREATE SIGNATURE ABOVE FIRST"}

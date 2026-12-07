@@ -4,7 +4,7 @@
  */
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
-import { Files, Trash2, ArrowUp, ArrowDown, Plus, Zap, UploadCloud } from "lucide-react";
+import { Trash2, ArrowUp, ArrowDown, Plus, Zap } from "lucide-react";
 import { PDFDocument } from "pdf-lib";
 import { formatBytes, yieldFrame } from "../utils/imageProcessor";
 import { saveFile } from "../utils/db";

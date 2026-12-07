@@ -20,6 +20,7 @@ import { sanitizeFilename } from "../utils/sanitizer";
 import { useFileDrop } from "../context/FileDropContext";
 import { useToast } from "../context/ToastContext";
 import ModuleIconBadge from "./ModuleIconBadge";
+import BulkApplyAllBar from "./BulkApplyAllBar";
 
 interface AudioConverterViewProps {
   onSuccess: () => void;
@@ -261,17 +262,71 @@ export default function AudioConverterView({
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
 
-  // Format conversion parameters
-  const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>("wav_16");
-  const [sampleRate, setSampleRate] = useState<SampleRateOption>(44100);
-  const [channels, setChannels] = useState<ChannelOption>(2);
-  const [bitrateKbps, setBitrateKbps] = useState<number>(192);
+  interface AudioConvertCfg {
+    outputFormat: AudioOutputFormat;
+    sampleRate: SampleRateOption;
+    channels: ChannelOption;
+    bitrateKbps: number;
+  }
+
+  const defaultCfg: AudioConvertCfg = {
+    outputFormat: "wav_16",
+    sampleRate: 44100,
+    channels: 2,
+    bitrateKbps: 192,
+  };
+
+  // Format conversion parameters per queued file
+  const [settingsList, setSettingsList] = useState<AudioConvertCfg[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const waveformCanvasRef = useRef<HTMLCanvasElement>(null);
   const audioElRef = useRef<HTMLAudioElement>(null);
 
   const activeFile = files[activeIndex] || null;
+  const activeCfg: AudioConvertCfg = settingsList[activeIndex] || defaultCfg;
+  const { outputFormat, sampleRate, channels, bitrateKbps } = activeCfg;
+
+  const updateActiveCfg = useCallback(
+    (patch: Partial<AudioConvertCfg>) => {
+      setSettingsList((prev) =>
+        prev.map((item, idx) =>
+          idx === activeIndex ? { ...item, ...patch } : item
+        )
+      );
+    },
+    [activeIndex]
+  );
+
+  const setOutputFormat = (val: AudioOutputFormat) =>
+    updateActiveCfg({ outputFormat: val });
+  const setSampleRate = (val: SampleRateOption) =>
+    updateActiveCfg({ sampleRate: val });
+  const setChannels = (val: ChannelOption) =>
+    updateActiveCfg({ channels: val });
+  const setBitrateKbps = (val: number) =>
+    updateActiveCfg({ bitrateKbps: val });
+
+  const handleApplyToAll = () => {
+    setSettingsList((prev) => prev.map(() => ({ ...activeCfg })));
+    const fmtMeta =
+      AUDIO_FORMAT_OPTIONS.find((f) => f.id === activeCfg.outputFormat) ||
+      AUDIO_FORMAT_OPTIONS[0];
+    showToast(
+      `Applied audio settings (${fmtMeta.label}, ${activeCfg.sampleRate} Hz) to all ${files.length} files.`,
+      "success"
+    );
+  };
+
+  const allSynced =
+    settingsList.length <= 1 ||
+    settingsList.every(
+      (s) =>
+        s.outputFormat === activeCfg.outputFormat &&
+        s.sampleRate === activeCfg.sampleRate &&
+        s.channels === activeCfg.channels &&
+        s.bitrateKbps === activeCfg.bitrateKbps
+    );
 
   const decodeActiveAudioFile = useCallback(
     async (selected: File) => {
@@ -288,8 +343,6 @@ export default function AudioConverterView({
         try {
           const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
           setAudioBuffer(decoded);
-          setSampleRate(decoded.sampleRate === 48000 ? 48000 : 44100);
-          setChannels(decoded.numberOfChannels >= 2 ? 2 : 1);
         } finally {
           await ctx.close().catch(() => {});
         }
@@ -326,6 +379,10 @@ export default function AudioConverterView({
           decodeActiveAudioFile(next[0]);
         }
         return next;
+      });
+      setSettingsList((prev) => {
+        const base = prev.length > 0 ? prev[0] : defaultCfg;
+        return [...prev, ...valid.map(() => ({ ...base }))];
       });
     },
     [decodeActiveAudioFile, showToast]
@@ -448,10 +505,12 @@ export default function AudioConverterView({
       }
       return next;
     });
+    setSettingsList((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const convertSingleAudioFile = async (
     targetFile: File,
+    cfg: AudioConvertCfg,
     preDecodedBuffer?: AudioBuffer | null
   ): Promise<BulkOutputItem> => {
     let srcBuffer = preDecodedBuffer;
@@ -467,12 +526,12 @@ export default function AudioConverterView({
 
     const totalFrames = Math.max(
       1,
-      Math.ceil(srcBuffer.duration * sampleRate)
+      Math.ceil(srcBuffer.duration * cfg.sampleRate)
     );
     const offlineCtx = new OfflineAudioContext(
-      channels,
+      cfg.channels,
       totalFrames,
-      sampleRate
+      cfg.sampleRate
     );
     const source = offlineCtx.createBufferSource();
     source.buffer = srcBuffer;
@@ -481,23 +540,23 @@ export default function AudioConverterView({
 
     const rendered = await offlineCtx.startRendering();
     const fmtMeta =
-      AUDIO_FORMAT_OPTIONS.find((f) => f.id === outputFormat) ||
+      AUDIO_FORMAT_OPTIONS.find((f) => f.id === cfg.outputFormat) ||
       AUDIO_FORMAT_OPTIONS[0];
     let outBlob: Blob;
     let outExt = fmtMeta.ext;
     let outMime = fmtMeta.mime;
 
-    if (outputFormat === "wav_16") {
+    if (cfg.outputFormat === "wav_16") {
       outBlob = encodeWavFromAudioBuffer(rendered, 16);
-    } else if (outputFormat === "wav_24") {
+    } else if (cfg.outputFormat === "wav_24") {
       outBlob = encodeWavFromAudioBuffer(rendered, 24);
-    } else if (outputFormat === "wav_8") {
+    } else if (cfg.outputFormat === "wav_8") {
       outBlob = encodeWavFromAudioBuffer(rendered, 8);
     } else {
       const encoded = await encodeCompressedAudioStream(
         rendered,
         fmtMeta.mime,
-        bitrateKbps,
+        cfg.bitrateKbps,
         setProgress
       );
       outBlob = encoded.blob;
@@ -536,7 +595,11 @@ export default function AudioConverterView({
         AUDIO_FORMAT_OPTIONS[0];
 
       if (files.length === 1) {
-        const item = await convertSingleAudioFile(files[0], audioBuffer);
+        const item = await convertSingleAudioFile(
+          files[0],
+          activeCfg,
+          audioBuffer
+        );
         setProgress(100);
         await saveFile("audio_converter", {
           blob: item.blob,
@@ -554,8 +617,10 @@ export default function AudioConverterView({
         const bulkItems: BulkOutputItem[] = [];
         for (let i = 0; i < files.length; i++) {
           setProgress(Math.round(((i + 0.3) / files.length) * 90));
+          const itemCfg = settingsList[i] || activeCfg;
           const item = await convertSingleAudioFile(
             files[i],
+            itemCfg,
             i === activeIndex ? audioBuffer : null
           );
           zip.file(item.filename, item.blob);
@@ -570,7 +635,7 @@ export default function AudioConverterView({
           format: "application/zip",
           originalName: `${files.length} Audio Files`,
           originalSize: files.reduce((acc, f) => acc + f.size, 0),
-          statusNote: `Bulk Converted ${files.length} Audio Files to ${fmtMeta.label}`,
+          statusNote: `Bulk Converted ${files.length} Audio Files`,
           bulkItems,
         });
       }
@@ -834,6 +899,18 @@ export default function AudioConverterView({
                   TARGET AUDIO FORMAT &amp; CODEC
                 </h2>
               </div>
+
+              <BulkApplyAllBar
+                fileCount={files.length}
+                activeIndex={activeIndex}
+                unitLabel="audio files"
+                onApplyToAll={handleApplyToAll}
+                settingSummary={`${(
+                  AUDIO_FORMAT_OPTIONS.find((f) => f.id === outputFormat) ||
+                  AUDIO_FORMAT_OPTIONS[0]
+                ).ext.toUpperCase()} · ${sampleRate / 1000}kHz`}
+                allSynced={allSynced}
+              />
 
               <div className="grid grid-cols-1 gap-2">
                 {AUDIO_FORMAT_OPTIONS.map((fmt) => {

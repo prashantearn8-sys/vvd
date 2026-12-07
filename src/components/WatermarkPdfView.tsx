@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useState, useEffect, useCallback } from "react";
+import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import {
   Stamp,
   FolderOpen,
@@ -15,10 +15,11 @@ import {
   Grid,
   Upload,
 } from "lucide-react";
-import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
+import { PDFDocument, PDFFont, StandardFonts, rgb, degrees } from "pdf-lib";
 import { formatBytes, yieldFrame } from "../utils/imageProcessor";
 import { saveFile } from "../utils/db";
 import { loadPdfJsLibrary } from "../utils/pdfProcessor";
+import { decryptPdfBufferLossless } from "../utils/pdfCrypto";
 import { sanitizeFilename } from "../utils/sanitizer";
 import { useToast } from "../context/ToastContext";
 import { useFileDrop } from "../context/FileDropContext";
@@ -69,12 +70,22 @@ const POSITION_GRID: { id: PositionAnchor; label: string }[] = [
   { id: "BOTTOM_RIGHT", label: "BR" },
 ];
 
-function normalizeTextForPdf(text: string): string {
+function cleanWatermarkText(text: string): string {
   return text
     .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
     .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
     .replace(/[\u2013\u2014]/g, "-")
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, "");
+    .replace(/\u00A0/g, " ")
+    .trim();
+}
+
+function canEncodeWinAnsi(font: PDFFont, text: string): boolean {
+  try {
+    font.encodeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function parsePageRange(input: string, maxPages: number): Set<number> {
@@ -102,24 +113,104 @@ function parsePageRange(input: string, maxPages: number): Set<number> {
   return result;
 }
 
-function getAnchorCoordinates(
+/**
+ * Computes the target CENTER (cx, cy) of an item on a PDF page (origin bottom-left),
+ * accounting for the item's rotated bounding box so corner placements never clip off-page.
+ */
+function getAnchorCenter(
   anchor: PositionAnchor,
   pageW: number,
   pageH: number,
   itemW: number,
-  itemH: number
+  itemH: number,
+  rotationDeg: number
+): { cx: number; cy: number } {
+  const rad = (rotationDeg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const rotW = itemW * cos + itemH * sin;
+  const rotH = itemW * sin + itemH * cos;
+  const pad = Math.min(36, Math.min(pageW, pageH) * 0.06);
+
+  let cx = pageW / 2;
+  let cy = pageH / 2;
+
+  if (anchor.endsWith("LEFT")) {
+    cx = Math.min(pageW / 2, pad + rotW / 2);
+  } else if (anchor.endsWith("RIGHT")) {
+    cx = Math.max(pageW / 2, pageW - pad - rotW / 2);
+  }
+
+  if (anchor.startsWith("TOP")) {
+    cy = Math.max(pageH / 2, pageH - pad - rotH / 2);
+  } else if (anchor.startsWith("BOTTOM")) {
+    cy = Math.min(pageH / 2, pad + rotH / 2);
+  }
+
+  return { cx, cy };
+}
+
+/**
+ * Converts a desired CENTER (cx, cy) into the exact bottom-left origin (x, y)
+ * required by pdf-lib's `drawText` / `drawImage` when rotated by `rotationDeg` (CCW).
+ */
+function centerToPdfRotatedOrigin(
+  cx: number,
+  cy: number,
+  itemW: number,
+  itemH: number,
+  rotationDeg: number
 ): { x: number; y: number } {
-  const pad = 42;
-  let x = (pageW - itemW) / 2;
-  let y = (pageH - itemH) / 2;
+  const rad = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: cx - (itemW / 2) * cos + (itemH / 2) * sin,
+    y: cy - (itemW / 2) * sin - (itemH / 2) * cos,
+  };
+}
 
-  if (anchor.endsWith("LEFT")) x = pad;
-  else if (anchor.endsWith("RIGHT")) x = Math.max(pad, pageW - itemW - pad);
+/**
+ * Renders non-WinAnsi Unicode watermark text onto a high-DPI transparent PNG
+ * so international scripts & symbols stamp cleanly into PDFs.
+ */
+async function renderUnicodeWatermarkPng(
+  text: string,
+  fontSizePt: number,
+  colorHex: string
+): Promise<{ pngBytes: Uint8Array; widthPt: number; heightPt: number }> {
+  const dpiScale = 3.0;
+  const measureCanvas = document.createElement("canvas");
+  const mCtx = measureCanvas.getContext("2d")!;
+  const fontSpec = `800 ${fontSizePt * dpiScale}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+  mCtx.font = fontSpec;
+  const metrics = mCtx.measureText(text);
+  const padPx = Math.ceil(fontSizePt * 0.25 * dpiScale);
+  const wPx = Math.max(32, Math.ceil(metrics.width) + padPx * 2);
+  const hPx = Math.max(32, Math.ceil(fontSizePt * 1.35 * dpiScale) + padPx);
 
-  if (anchor.startsWith("TOP")) y = Math.max(pad, pageH - itemH - pad);
-  else if (anchor.startsWith("BOTTOM")) y = pad;
+  const canvas = document.createElement("canvas");
+  canvas.width = wPx;
+  canvas.height = hPx;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, wPx, hPx);
+  ctx.font = fontSpec;
+  ctx.fillStyle = colorHex;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, wPx / 2, hPx / 2);
 
-  return { x, y };
+  const blob: Blob = await new Promise((res, rej) =>
+    canvas.toBlob((b) => (b ? res(b) : rej(new Error("Unicode watermark PNG failed"))), "image/png")
+  );
+  canvas.width = 0;
+  canvas.height = 0;
+
+  return {
+    pngBytes: new Uint8Array(await blob.arrayBuffer()),
+    widthPt: wPx / dpiScale,
+    heightPt: hPx / dpiScale,
+  };
 }
 
 export default function WatermarkPdfView({
@@ -131,12 +222,22 @@ export default function WatermarkPdfView({
   const { registerDropHandler } = useFileDrop();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const previewImgRef = useRef<HTMLImageElement | null>(null);
 
   const [file, setFile] = useState<File | null>(null);
   const [pdfBytesBuffer, setPdfBytesBuffer] = useState<ArrayBuffer | null>(null);
+  const [pdfPassword, setPdfPassword] = useState<string | undefined>(undefined);
   const [pageCount, setPageCount] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pagePreviewUrl, setPagePreviewUrl] = useState<string>("");
+  const [pagePtSize, setPagePtSize] = useState<{ width: number; height: number }>({
+    width: 595.28,
+    height: 841.89,
+  });
+  const [previewRenderPx, setPreviewRenderPx] = useState<{ width: number; height: number }>({
+    width: 300,
+    height: 420,
+  });
   const [isParsing, setIsParsing] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progressMsg, setProgressMsg] = useState<string>("");
@@ -146,7 +247,7 @@ export default function WatermarkPdfView({
   const [mode, setMode] = useState<WatermarkMode>("TEXT");
   const [watermarkText, setWatermarkText] = useState<string>("CONFIDENTIAL");
   const [fontSize, setFontSize] = useState<number>(52);
-  const [rotation, setRotation] = useState<number>(-45);
+  const [rotation, setRotation] = useState<number>(45);
   const [opacity, setOpacity] = useState<number>(28);
   const [colorPreset, setColorPreset] = useState<WatermarkColorPreset>("CRIMSON");
   const [placementMode, setPlacementMode] = useState<PlacementMode>("SINGLE");
@@ -160,6 +261,18 @@ export default function WatermarkPdfView({
   const [logoMime, setLogoMime] = useState<"image/png" | "image/jpeg">("image/png");
   const [logoScalePct, setLogoScalePct] = useState<number>(35);
 
+  const syncPreviewDimensions = useCallback(() => {
+    const img = previewImgRef.current;
+    if (img && img.clientWidth > 0 && img.clientHeight > 0) {
+      setPreviewRenderPx({ width: img.clientWidth, height: img.clientHeight });
+    }
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("resize", syncPreviewDimensions);
+    return () => window.removeEventListener("resize", syncPreviewDimensions);
+  }, [syncPreviewDimensions]);
+
   const renderPagePreview = useCallback(
     async (buffer: ArrayBuffer, pageNum: number, pwd?: string) => {
       let pdfDoc: any = null;
@@ -169,7 +282,10 @@ export default function WatermarkPdfView({
         if (pwd) params.password = pwd;
         pdfDoc = await pdfjsLib.getDocument(params).promise;
         const page = await pdfDoc.getPage(pageNum);
-        const vp = page.getViewport({ scale: 1.1 });
+        const vp1 = page.getViewport({ scale: 1.0 });
+        setPagePtSize({ width: vp1.width || 595.28, height: vp1.height || 841.89 });
+
+        const vp = page.getViewport({ scale: 1.35 });
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(vp.width));
         canvas.height = Math.max(1, Math.round(vp.height));
@@ -179,7 +295,7 @@ export default function WatermarkPdfView({
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, viewport: vp }).promise;
         }
-        setPagePreviewUrl(canvas.toDataURL("image/jpeg", 0.85));
+        setPagePreviewUrl(canvas.toDataURL("image/jpeg", 0.88));
         canvas.width = 0;
         canvas.height = 0;
         if (typeof page.cleanup === "function") page.cleanup();
@@ -242,6 +358,7 @@ export default function WatermarkPdfView({
         pdfDoc.destroy();
 
         setPdfBytesBuffer(arrayBuffer);
+        setPdfPassword(activePassword);
         setPageCount(total);
         setCurrentPage(1);
         setCustomRange(`1-${Math.min(total, 3)}`);
@@ -251,6 +368,7 @@ export default function WatermarkPdfView({
         showToast(`Failed to load PDF: ${err?.message || err}`, "error");
         setFile(null);
         setPdfBytesBuffer(null);
+        setPdfPassword(undefined);
       } finally {
         setIsParsing(false);
         setProgressMsg("");
@@ -278,41 +396,92 @@ export default function WatermarkPdfView({
   const handleChangePreviewPage = async (nextPage: number) => {
     if (!pdfBytesBuffer || nextPage < 1 || nextPage > pageCount) return;
     setCurrentPage(nextPage);
-    await renderPagePreview(pdfBytesBuffer, nextPage);
+    await renderPagePreview(pdfBytesBuffer, nextPage, pdfPassword);
   };
 
   const handleUploadLogo = async (logoFile: File) => {
-    const isPng =
-      logoFile.type === "image/png" || logoFile.name.toLowerCase().endsWith(".png");
+    const lower = logoFile.name.toLowerCase();
+    const isPng = logoFile.type === "image/png" || lower.endsWith(".png");
     const isJpg =
-      logoFile.type === "image/jpeg" ||
-      logoFile.name.toLowerCase().endsWith(".jpg") ||
-      logoFile.name.toLowerCase().endsWith(".jpeg");
+      logoFile.type === "image/jpeg" || lower.endsWith(".jpg") || lower.endsWith(".jpeg");
+    const isOtherImg =
+      logoFile.type.startsWith("image/") ||
+      lower.endsWith(".webp") ||
+      lower.endsWith(".gif") ||
+      lower.endsWith(".bmp") ||
+      lower.endsWith(".svg");
 
-    if (!isPng && !isJpg) {
-      showToast("Please upload a PNG or JPG image for the watermark logo.", "error");
+    if (!isPng && !isJpg && !isOtherImg) {
+      showToast("Please upload a valid image file (PNG, JPG, WEBP, SVG) for the watermark logo.", "error");
       return;
     }
 
-    const buf = await logoFile.arrayBuffer();
-    setLogoBytes(new Uint8Array(buf));
-    setLogoMime(isPng ? "image/png" : "image/jpeg");
+    try {
+      const dataUrl = await new Promise<string>((res, rej) => {
+        const reader = new FileReader();
+        reader.onloadend = () => res(String(reader.result || ""));
+        reader.onerror = () => rej(new Error("Could not read logo image."));
+        reader.readAsDataURL(logoFile);
+      });
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setLogoDataUrl(String(reader.result || ""));
-      setMode("IMAGE");
-    };
-    reader.readAsDataURL(logoFile);
+      if (isPng || isJpg) {
+        const buf = await logoFile.arrayBuffer();
+        setLogoBytes(new Uint8Array(buf));
+        setLogoMime(isPng ? "image/png" : "image/jpeg");
+        setLogoDataUrl(dataUrl);
+        setMode("IMAGE");
+      } else {
+        // Transcode WEBP/SVG/GIF/BMP to lossless PNG so pdf-lib can embed it cleanly
+        const img = await new Promise<HTMLImageElement>((res, rej) => {
+          const i = new Image();
+          i.onload = () => res(i);
+          i.onerror = () => rej(new Error("Could not decode image."));
+          i.src = dataUrl;
+        });
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth || 400;
+        c.height = img.naturalHeight || 400;
+        const ctx = c.getContext("2d")!;
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        const pngBlob: Blob = await new Promise((res, rej) =>
+          c.toBlob((b) => (b ? res(b) : rej(new Error("PNG conversion failed"))), "image/png")
+        );
+        const pngDataUrl = c.toDataURL("image/png");
+        c.width = 0;
+        c.height = 0;
+
+        setLogoBytes(new Uint8Array(await pngBlob.arrayBuffer()));
+        setLogoMime("image/png");
+        setLogoDataUrl(pngDataUrl);
+        setMode("IMAGE");
+      }
+    } catch (err: any) {
+      showToast(`Logo upload error: ${err?.message || err}`, "error");
+    }
   };
 
   const handleReset = () => {
     setFile(null);
     setPdfBytesBuffer(null);
+    setPdfPassword(undefined);
     setPageCount(0);
     setPagePreviewUrl("");
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
+
+  const isCurrentPageWatermarked = useMemo(() => {
+    if (pageCount <= 0) return true;
+    if (pageScope === "ALL_PAGES") return true;
+    if (pageScope === "FIRST_PAGE") return currentPage === 1;
+    const set = parsePageRange(customRange, pageCount);
+    return set.size === 0 ? currentPage === 1 : set.has(currentPage);
+  }, [pageScope, customRange, pageCount, currentPage]);
+
+  // Exact pt -> px scale ratio so live preview matches exported PDF size 1:1
+  const previewScaleRatio = useMemo(() => {
+    if (!pagePtSize.width || !previewRenderPx.width) return 0.5;
+    return previewRenderPx.width / pagePtSize.width;
+  }, [pagePtSize.width, previewRenderPx.width]);
 
   const handleStampWatermark = async () => {
     if (!file || !pdfBytesBuffer) return;
@@ -330,10 +499,52 @@ export default function WatermarkPdfView({
 
     try {
       await yieldFrame();
-      const pdfDoc = await PDFDocument.load(pdfBytesBuffer, {
-        ignoreEncryption: true,
-        updateMetadata: false,
-      });
+
+      let pdfDoc: PDFDocument;
+      try {
+        pdfDoc = await PDFDocument.load(pdfBytesBuffer, {
+          updateMetadata: false,
+        });
+      } catch {
+        // Handle encrypted PDF: attempt lossless decryption first, then lossless PNG reconstruction fallback
+        const decrypted = await decryptPdfBufferLossless(
+          pdfBytesBuffer,
+          pdfPassword || ""
+        );
+        if (decrypted) {
+          pdfDoc = await PDFDocument.load(decrypted, { updateMetadata: false });
+        } else {
+          // AES-encrypted fallback: reconstruct lossless pages via PDF.js
+          setProgressMsg("DECRYPTING_PROTECTED_PDF_PAGES...");
+          const pdfjsLib = await loadPdfJsLibrary();
+          const params: any = { data: new Uint8Array(pdfBytesBuffer.slice(0)) };
+          if (pdfPassword) params.password = pdfPassword;
+          const srcDoc = await pdfjsLib.getDocument(params).promise;
+          pdfDoc = await PDFDocument.create();
+          for (let p = 1; p <= srcDoc.numPages; p++) {
+            const srcPage = await srcDoc.getPage(p);
+            const vp1 = srcPage.getViewport({ scale: 1.0 });
+            const vpHi = srcPage.getViewport({ scale: 2.2 });
+            const c = document.createElement("canvas");
+            c.width = Math.round(vpHi.width);
+            c.height = Math.round(vpHi.height);
+            const ctx = c.getContext("2d")!;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, c.width, c.height);
+            await srcPage.render({ canvasContext: ctx, viewport: vpHi }).promise;
+            const pngBlob: Blob = await new Promise((res, rej) =>
+              c.toBlob((b) => (b ? res(b) : rej(new Error("Page raster failed"))), "image/png")
+            );
+            c.width = 0;
+            c.height = 0;
+            const pngImg = await pdfDoc.embedPng(await pngBlob.arrayBuffer());
+            const newPage = pdfDoc.addPage([vp1.width, vp1.height]);
+            newPage.drawImage(pngImg, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+            if (typeof srcPage.cleanup === "function") srcPage.cleanup();
+          }
+          srcDoc.destroy();
+        }
+      }
 
       const pages = pdfDoc.getPages();
       const total = pages.length;
@@ -352,9 +563,28 @@ export default function WatermarkPdfView({
 
       if (mode === "TEXT") {
         const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-        const cleanText = normalizeTextForPdf(watermarkText.trim()) || "CONFIDENTIAL";
+        const cleanText = cleanWatermarkText(watermarkText) || "CONFIDENTIAL";
         const c = COLOR_MAP[colorPreset];
         const colorVal = rgb(c.r, c.g, c.b);
+        const isWinAnsi = canEncodeWinAnsi(fontBold, cleanText);
+
+        // Pre-render Unicode PNG if text has non-WinAnsi characters (e.g. Hindi, Arabic, CJK, ₹)
+        let unicodeSingleImg: Awaited<ReturnType<typeof pdfDoc.embedPng>> | null = null;
+        let unicodeSingleDims = { widthPt: 0, heightPt: 0 };
+        let unicodeTiledImg: Awaited<ReturnType<typeof pdfDoc.embedPng>> | null = null;
+        let unicodeTiledDims = { widthPt: 0, heightPt: 0 };
+
+        if (!isWinAnsi) {
+          const singleRes = await renderUnicodeWatermarkPng(cleanText, fontSize, c.hex);
+          unicodeSingleImg = await pdfDoc.embedPng(singleRes.pngBytes);
+          unicodeSingleDims = { widthPt: singleRes.widthPt, heightPt: singleRes.heightPt };
+
+          if (placementMode === "TILED") {
+            const tiledRes = await renderUnicodeWatermarkPng(cleanText, fontSize * 0.68, c.hex);
+            unicodeTiledImg = await pdfDoc.embedPng(tiledRes.pngBytes);
+            unicodeTiledDims = { widthPt: tiledRes.widthPt, heightPt: tiledRes.heightPt };
+          }
+        }
 
         for (let idx = 0; idx < total; idx++) {
           const pageNum = idx + 1;
@@ -362,36 +592,73 @@ export default function WatermarkPdfView({
 
           const page = pages[idx];
           const { width, height } = page.getSize();
-          const textW = fontBold.widthOfTextAtSize(cleanText, fontSize);
-          const textH = fontSize;
 
           if (placementMode === "TILED") {
-            const stepX = Math.max(180, textW + 90);
-            const stepY = Math.max(150, textH + 110);
-            for (let y = 60; y < height - 30; y += stepY) {
-              for (let x = 40; x < width - 20; x += stepX) {
-                page.drawText(cleanText, {
-                  x,
-                  y,
-                  size: fontSize * 0.72,
-                  font: fontBold,
-                  color: colorVal,
-                  opacity: alpha,
-                  rotate: degrees(rotation),
-                });
+            const tileCols = 2;
+            const tileRows = 3;
+            const tileFontSize = fontSize * 0.68;
+            const itemW = isWinAnsi
+              ? fontBold.widthOfTextAtSize(cleanText, tileFontSize)
+              : unicodeTiledDims.widthPt;
+            const itemH = isWinAnsi ? tileFontSize * 0.72 : unicodeTiledDims.heightPt;
+
+            for (let row = 0; row < tileRows; row++) {
+              for (let col = 0; col < tileCols; col++) {
+                const cx = ((col + 0.5) / tileCols) * width;
+                const cy = ((tileRows - 1 - row + 0.5) / tileRows) * height;
+                const origin = centerToPdfRotatedOrigin(cx, cy, itemW, itemH, rotation);
+
+                if (isWinAnsi) {
+                  page.drawText(cleanText, {
+                    x: origin.x,
+                    y: origin.y,
+                    size: tileFontSize,
+                    font: fontBold,
+                    color: colorVal,
+                    opacity: alpha,
+                    rotate: degrees(rotation),
+                  });
+                } else if (unicodeTiledImg) {
+                  page.drawImage(unicodeTiledImg, {
+                    x: origin.x,
+                    y: origin.y,
+                    width: itemW,
+                    height: itemH,
+                    opacity: alpha,
+                    rotate: degrees(rotation),
+                  });
+                }
               }
             }
           } else {
-            const pos = getAnchorCoordinates(anchor, width, height, textW, textH);
-            page.drawText(cleanText, {
-              x: pos.x,
-              y: pos.y,
-              size: fontSize,
-              font: fontBold,
-              color: colorVal,
-              opacity: alpha,
-              rotate: degrees(rotation),
-            });
+            const itemW = isWinAnsi
+              ? fontBold.widthOfTextAtSize(cleanText, fontSize)
+              : unicodeSingleDims.widthPt;
+            const itemH = isWinAnsi ? fontSize * 0.72 : unicodeSingleDims.heightPt;
+
+            const { cx, cy } = getAnchorCenter(anchor, width, height, itemW, itemH, rotation);
+            const origin = centerToPdfRotatedOrigin(cx, cy, itemW, itemH, rotation);
+
+            if (isWinAnsi) {
+              page.drawText(cleanText, {
+                x: origin.x,
+                y: origin.y,
+                size: fontSize,
+                font: fontBold,
+                color: colorVal,
+                opacity: alpha,
+                rotate: degrees(rotation),
+              });
+            } else if (unicodeSingleImg) {
+              page.drawImage(unicodeSingleImg, {
+                x: origin.x,
+                y: origin.y,
+                width: itemW,
+                height: itemH,
+                opacity: alpha,
+                rotate: degrees(rotation),
+              });
+            }
           }
         }
       } else if (mode === "IMAGE" && logoBytes) {
@@ -411,25 +678,32 @@ export default function WatermarkPdfView({
           const targetH = targetW * ratio;
 
           if (placementMode === "TILED") {
-            const stepX = Math.max(160, targetW + 70);
-            const stepY = Math.max(140, targetH + 70);
-            for (let y = 40; y < height - 20; y += stepY) {
-              for (let x = 40; x < width - 20; x += stepX) {
+            const tileCols = 2;
+            const tileRows = 3;
+            const tileW = Math.min(targetW * 0.65, width * 0.36);
+            const tileH = tileW * ratio;
+
+            for (let row = 0; row < tileRows; row++) {
+              for (let col = 0; col < tileCols; col++) {
+                const cx = ((col + 0.5) / tileCols) * width;
+                const cy = ((tileRows - 1 - row + 0.5) / tileRows) * height;
+                const origin = centerToPdfRotatedOrigin(cx, cy, tileW, tileH, rotation);
                 page.drawImage(embeddedImg, {
-                  x,
-                  y,
-                  width: targetW * 0.65,
-                  height: targetH * 0.65,
+                  x: origin.x,
+                  y: origin.y,
+                  width: tileW,
+                  height: tileH,
                   opacity: alpha,
                   rotate: degrees(rotation),
                 });
               }
             }
           } else {
-            const pos = getAnchorCoordinates(anchor, width, height, targetW, targetH);
+            const { cx, cy } = getAnchorCenter(anchor, width, height, targetW, targetH, rotation);
+            const origin = centerToPdfRotatedOrigin(cx, cy, targetW, targetH, rotation);
             page.drawImage(embeddedImg, {
-              x: pos.x,
-              y: pos.y,
+              x: origin.x,
+              y: origin.y,
               width: targetW,
               height: targetH,
               opacity: alpha,
@@ -472,23 +746,23 @@ export default function WatermarkPdfView({
   const getPreviewAlignmentClasses = (pos: PositionAnchor): string => {
     switch (pos) {
       case "TOP_LEFT":
-        return "items-start justify-start p-6";
+        return "items-start justify-start p-5";
       case "TOP_CENTER":
-        return "items-start justify-center p-6";
+        return "items-start justify-center p-5";
       case "TOP_RIGHT":
-        return "items-start justify-end p-6";
+        return "items-start justify-end p-5";
       case "CENTER_LEFT":
-        return "items-center justify-start p-6";
+        return "items-center justify-start p-5";
       case "CENTER":
-        return "items-center justify-center p-6";
+        return "items-center justify-center p-5";
       case "CENTER_RIGHT":
-        return "items-center justify-end p-6";
+        return "items-center justify-end p-5";
       case "BOTTOM_LEFT":
-        return "items-end justify-start p-6";
+        return "items-end justify-start p-5";
       case "BOTTOM_CENTER":
-        return "items-end justify-center p-6";
+        return "items-end justify-center p-5";
       case "BOTTOM_RIGHT":
-        return "items-end justify-end p-6";
+        return "items-end justify-end p-5";
     }
   };
 
@@ -609,77 +883,88 @@ export default function WatermarkPdfView({
               )}
             </div>
 
-            <div className="bg-black border border-zinc-800 rounded-lg p-3 sm:p-4 flex items-center justify-center min-h-[260px] sm:min-h-[440px] overflow-hidden">
+            <div className="bg-black border border-zinc-800 rounded-lg p-3 sm:p-4 flex flex-col items-center justify-center min-h-[260px] sm:min-h-[440px] overflow-hidden gap-2">
+              {!isCurrentPageWatermarked && (
+                <span className="text-[10px] font-mono uppercase text-amber-400">
+                  Page {currentPage} is excluded by current Target Pages scope
+                </span>
+              )}
               <div className="relative inline-block max-w-full max-h-[260px] sm:max-h-[420px] shadow-2xl border border-zinc-700 overflow-hidden select-none">
                 {pagePreviewUrl && (
                   <img
+                    ref={previewImgRef}
                     src={pagePreviewUrl}
+                    onLoad={syncPreviewDimensions}
                     alt={`PDF Page ${currentPage}`}
                     referrerPolicy="no-referrer"
                     className="max-h-[260px] sm:max-h-[420px] w-auto object-contain block"
                   />
                 )}
 
-                {/* Live Watermark Overlay */}
-                {placementMode === "TILED" ? (
-                  <div className="absolute inset-0 grid grid-cols-2 grid-rows-3 place-items-center pointer-events-none overflow-hidden p-3">
-                    {Array.from({ length: 6 }).map((_, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          opacity: opacity / 100,
-                          transform: `rotate(${-rotation}deg)`,
-                          color: COLOR_MAP[colorPreset].hex,
-                          fontSize: `${Math.max(12, Math.round(fontSize * 0.34))}px`,
-                        }}
-                        className="font-sans font-extrabold uppercase tracking-wider whitespace-nowrap"
-                      >
-                        {mode === "TEXT" ? (
-                          watermarkText || "CONFIDENTIAL"
-                        ) : logoDataUrl ? (
-                          <img
-                            src={logoDataUrl}
-                            alt="Watermark tile"
-                            className="max-w-[90px] max-h-[50px] object-contain"
-                          />
-                        ) : (
-                          "LOGO"
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div
-                    className={`absolute inset-0 flex pointer-events-none overflow-hidden ${getPreviewAlignmentClasses(
-                      anchor
-                    )}`}
-                  >
-                    {mode === "TEXT" ? (
-                      <div
-                        style={{
-                          opacity: opacity / 100,
-                          transform: `rotate(${-rotation}deg)`,
-                          color: COLOR_MAP[colorPreset].hex,
-                          fontSize: `${Math.max(14, Math.round(fontSize * 0.48))}px`,
-                        }}
-                        className="font-sans font-extrabold uppercase tracking-wider whitespace-nowrap"
-                      >
-                        {watermarkText || "CONFIDENTIAL"}
-                      </div>
-                    ) : logoDataUrl ? (
-                      <img
-                        src={logoDataUrl}
-                        alt="Watermark logo preview"
-                        style={{
-                          opacity: opacity / 100,
-                          transform: `rotate(${-rotation}deg)`,
-                          width: `${logoScalePct}%`,
-                        }}
-                        className="object-contain"
-                      />
-                    ) : null}
-                  </div>
-                )}
+                {/* Live 1:1 Proportioned Watermark Overlay */}
+                {isCurrentPageWatermarked &&
+                  (placementMode === "TILED" ? (
+                    <div className="absolute inset-0 grid grid-cols-2 grid-rows-3 place-items-center pointer-events-none overflow-hidden">
+                      {Array.from({ length: 6 }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            opacity: opacity / 100,
+                            transform: `rotate(${-rotation}deg)`,
+                            color: COLOR_MAP[colorPreset].hex,
+                            fontSize: `${Math.max(8, fontSize * 0.68 * previewScaleRatio)}px`,
+                          }}
+                          className="font-sans font-extrabold tracking-normal whitespace-nowrap leading-none"
+                        >
+                          {mode === "TEXT" ? (
+                            watermarkText || "CONFIDENTIAL"
+                          ) : logoDataUrl ? (
+                            <img
+                              src={logoDataUrl}
+                              alt="Watermark tile"
+                              style={{
+                                width: `${Math.min(logoScalePct * 0.65, 36) * (previewRenderPx.width / 100)}px`,
+                              }}
+                              className="object-contain block"
+                            />
+                          ) : (
+                            "LOGO"
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div
+                      className={`absolute inset-0 flex pointer-events-none overflow-hidden ${getPreviewAlignmentClasses(
+                        anchor
+                      )}`}
+                    >
+                      {mode === "TEXT" ? (
+                        <div
+                          style={{
+                            opacity: opacity / 100,
+                            transform: `rotate(${-rotation}deg)`,
+                            color: COLOR_MAP[colorPreset].hex,
+                            fontSize: `${Math.max(10, fontSize * previewScaleRatio)}px`,
+                          }}
+                          className="font-sans font-extrabold tracking-normal whitespace-nowrap leading-none"
+                        >
+                          {watermarkText || "CONFIDENTIAL"}
+                        </div>
+                      ) : logoDataUrl ? (
+                        <img
+                          src={logoDataUrl}
+                          alt="Watermark logo preview"
+                          style={{
+                            opacity: opacity / 100,
+                            transform: `rotate(${-rotation}deg)`,
+                            width: `${logoScalePct}%`,
+                          }}
+                          className="object-contain block"
+                        />
+                      ) : null}
+                    </div>
+                  ))}
               </div>
             </div>
 
@@ -713,6 +998,15 @@ export default function WatermarkPdfView({
                 >
                   [CHANGE_FILE]
                 </button>
+              </div>
+
+              <div className="bg-black border border-zinc-800 p-3 rounded-lg flex items-center justify-between text-xs font-mono">
+                <span className="text-zinc-400 truncate max-w-[65%]" title={file.name}>
+                  {file.name}
+                </span>
+                <strong className="text-amber-400 tabular-nums shrink-0">
+                  {formatBytes(file.size)}
+                </strong>
               </div>
 
               {/* Watermark Type Toggle */}
@@ -786,7 +1080,7 @@ export default function WatermarkPdfView({
                       </label>
                       <input
                         type="range"
-                        min={20}
+                        min={16}
                         max={96}
                         value={fontSize}
                         onChange={(e) => setFontSize(Number(e.target.value))}
@@ -800,7 +1094,7 @@ export default function WatermarkPdfView({
                   <input
                     type="file"
                     ref={logoInputRef}
-                    accept="image/png,image/jpeg"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (f) handleUploadLogo(f);
@@ -813,7 +1107,7 @@ export default function WatermarkPdfView({
                     className="w-full py-2.5 px-3 bg-black border-2 border-dashed border-zinc-700 hover:border-white rounded-lg text-xs font-mono text-zinc-200 flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Upload className="w-4 h-4" />
-                    <span>{logoDataUrl ? "CHANGE LOGO IMAGE" : "UPLOAD PNG / JPG LOGO"}</span>
+                    <span>{logoDataUrl ? "CHANGE LOGO IMAGE" : "UPLOAD PNG / JPG / WEBP LOGO"}</span>
                   </button>
                   <div>
                     <label className="block text-[11px] font-mono font-bold uppercase text-zinc-300 mb-1">
@@ -851,7 +1145,7 @@ export default function WatermarkPdfView({
                     ROTATION: {rotation}°
                   </label>
                   <div className="grid grid-cols-4 gap-1">
-                    {[-45, 0, 45, -90].map((deg) => (
+                    {[45, 0, -45, 90].map((deg) => (
                       <button
                         key={deg}
                         type="button"
@@ -956,12 +1250,12 @@ export default function WatermarkPdfView({
             <button
               type="button"
               onClick={handleStampWatermark}
-              disabled={isProcessing}
+              disabled={isProcessing || isParsing}
               aria-label="Apply Watermark to PDF Now"
               className="w-full py-3.5 bg-white text-black hover:bg-zinc-200 border-2 border-white font-sans font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-[3px_3px_0px_0px_#ffffff] active:translate-y-0.5 rounded transition-all disabled:opacity-50"
             >
               <Zap className="w-4 h-4" />
-              <span>STAMP WATERMARK ON PDF NOW</span>
+              <span>{isProcessing ? progressMsg || "STAMPING..." : "STAMP WATERMARK ON PDF NOW"}</span>
             </button>
           </div>
         </div>

@@ -19,6 +19,7 @@ import { sanitizeFilename } from "../utils/sanitizer";
 import { useFileDrop } from "../context/FileDropContext";
 import { useToast } from "../context/ToastContext";
 import ModuleIconBadge from "./ModuleIconBadge";
+import BulkApplyAllBar from "./BulkApplyAllBar";
 import {
   encodeWavFromAudioBuffer,
   encodeCompressedAudioStream,
@@ -107,13 +108,14 @@ export default function CompressAudioView({
   const { registerDropHandler } = useFileDrop();
   const { showToast } = useToast();
 
+  const defaultMode: CompressionMode =
+    initialPreset === "compress_wav" ? "compress_wav_8bit" : "compact_stream";
+
   const [files, setFiles] = useState<File[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [audioUrl, setAudioUrl] = useState<string>("");
   const [duration, setDuration] = useState<number>(0);
-  const [mode, setMode] = useState<CompressionMode>(
-    initialPreset === "compress_wav" ? "compress_wav_8bit" : "compact_stream"
-  );
+  const [modes, setModes] = useState<CompressionMode[]>([]);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [progressText, setProgressText] = useState<string>(
@@ -122,12 +124,31 @@ export default function CompressAudioView({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeFile = files[activeIndex] || null;
+  const mode: CompressionMode = modes[activeIndex] || defaultMode;
+
+  const setMode = (nextMode: CompressionMode) => {
+    setModes((prev) =>
+      prev.map((m, idx) => (idx === activeIndex ? nextMode : m))
+    );
+  };
+
+  const handleApplyToAll = () => {
+    setModes((prev) => prev.map(() => mode));
+    const presetMeta =
+      COMPRESSION_PRESETS.find((p) => p.id === mode) || COMPRESSION_PRESETS[1];
+    showToast(
+      `Applied "${presetMeta.title.split("(")[0].trim()}" to all ${files.length} audio files.`,
+      "success"
+    );
+  };
+
+  const allSynced = modes.length <= 1 || modes.every((m) => m === mode);
 
   useEffect(() => {
     if (initialPreset === "compress_wav") {
-      setMode("compress_wav_8bit");
+      setModes((prev) => prev.map(() => "compress_wav_8bit"));
     } else if (initialPreset === "mp3_compressor") {
-      setMode("compact_stream");
+      setModes((prev) => prev.map(() => "compact_stream"));
     }
   }, [initialPreset]);
 
@@ -157,14 +178,20 @@ export default function CompressAudioView({
         if (prev.length === 0 && next.length > 0) {
           setActiveIndex(0);
           setupActivePreview(next[0]);
-          if (/\.wav$/i.test(next[0].name) && !initialPreset) {
-            setMode("compress_wav_8bit");
-          }
         }
         return next;
       });
+      setModes((prev) => {
+        const base: CompressionMode =
+          prev.length > 0
+            ? prev[0]
+            : /\.wav$/i.test(valid[0].name) && !initialPreset
+            ? "compress_wav_8bit"
+            : defaultMode;
+        return [...prev, ...valid.map(() => base)];
+      });
     },
-    [showToast, setupActivePreview, initialPreset]
+    [showToast, setupActivePreview, initialPreset, defaultMode]
   );
 
   useEffect(() => {
@@ -211,6 +238,7 @@ export default function CompressAudioView({
       }
       return next;
     });
+    setModes((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const compressSingleAudio = async (
@@ -297,11 +325,14 @@ export default function CompressAudioView({
 
         for (let i = 0; i < files.length; i++) {
           const f = files[i];
+          const itemMode = modes[i] || mode;
+          const itemPreset =
+            COMPRESSION_PRESETS.find((p) => p.id === itemMode) || preset;
           totalOrigBytes += f.size;
           setProgressText(`COMPRESSING ${i + 1} OF ${files.length}...`);
           setProgress(Math.round(((i + 1) / files.length) * 90));
           await yieldFrame();
-          const { blob, ext, mime } = await compressSingleAudio(f, preset);
+          const { blob, ext, mime } = await compressSingleAudio(f, itemPreset);
           const baseName = sanitizeFilename(
             f.name.replace(/\.[^/.]+$/, "") || `audio_${i + 1}`
           );
@@ -409,9 +440,19 @@ export default function CompressAudioView({
           </button>
         </div>
       ) : (
-        <div className="max-w-4xl mx-auto space-y-6">
+        <div
+          className={
+            files.length > 1
+              ? "max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+              : "max-w-4xl mx-auto space-y-6"
+          }
+        >
           {/* Audio Batch Queue Card */}
-          <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-4 space-y-3">
+          <div
+            className={`bg-zinc-950 border-2 border-zinc-800 rounded-xl p-4 space-y-3 ${
+              files.length > 1 ? "lg:col-span-7 min-w-0" : ""
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-teal-400" />
@@ -434,6 +475,7 @@ export default function CompressAudioView({
                   onClick={() => {
                     if (audioUrl) URL.revokeObjectURL(audioUrl);
                     setFiles([]);
+                    setModes([]);
                     setAudioUrl("");
                   }}
                   className="px-2.5 py-1 bg-black hover:bg-zinc-900 border border-zinc-700 rounded text-[11px] font-mono font-bold text-zinc-400 hover:text-red-400 flex items-center gap-1 cursor-pointer"
@@ -508,13 +550,31 @@ export default function CompressAudioView({
           </div>
 
           {/* Compression Level Selector */}
-          <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-6 space-y-5">
+          <div
+            className={`bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 sm:p-6 space-y-5 ${
+              files.length > 1 ? "lg:col-span-5 lg:sticky lg:top-20" : ""
+            }`}
+          >
             <div className="flex items-center gap-2 border-b border-zinc-800 pb-3">
               <Sliders className="w-4 h-4 text-teal-400" />
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-white">
                 SELECT MP3 / WAV / AUDIO COMPRESSION MODE
               </h2>
             </div>
+
+            <BulkApplyAllBar
+              fileCount={files.length}
+              activeIndex={activeIndex}
+              unitLabel="audio files"
+              onApplyToAll={handleApplyToAll}
+              settingSummary={
+                (
+                  COMPRESSION_PRESETS.find((p) => p.id === mode) ||
+                  COMPRESSION_PRESETS[1]
+                ).bitrateKbps + " kbps"
+              }
+              allSynced={allSynced}
+            />
 
             <div className="space-y-2.5">
               {COMPRESSION_PRESETS.map((p) => {

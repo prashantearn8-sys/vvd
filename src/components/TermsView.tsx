@@ -14,7 +14,7 @@ const TERMS_SECTIONS = [
   {
     title: "1. ACCEPTANCE OF TERMS & SCOPE OF SERVICE",
     content:
-      "By accessing or using MONO-TRANSCODER, you agree to be bound by these Terms of Service. MONO-TRANSCODER provides 20 browser-based utilities for PDF manipulation, visual signature placement, Office document conversion (Word, Excel, PowerPoint), image compression/transcoding, and biometric passport photo preparation for personal or commercial use.",
+      "By accessing or using MONO-TRANSCODER, you agree to be bound by these Terms of Service. MONO-TRANSCODER provides browser-based utilities for PDF manipulation, visual document and image signing, Office document conversion (Word, Excel, PowerPoint), image compression/transcoding, and audio/video editing for personal or commercial use.",
   },
   {
     title: "2. LOCAL EXECUTION & HARDWARE RESPONSIBILITY",
@@ -29,7 +29,7 @@ const TERMS_SECTIONS = [
   {
     title: "4. ELECTRONIC SIGNATURES & PASSWORD-PROTECTED PDFS",
     content:
-      "The Sign PDF, Lock PDF, and Unlock PDF modules are provided as technical utilities. You are solely responsible for verifying the legal validity of electronic signatures for your specific jurisdiction or contract, ensuring you have lawful authorization to unlock or modify protected documents, and safeguarding any passwords applied with Lock PDF (as locally encrypted files cannot be recovered by us if you forget your password).",
+      "The Sign Document, Lock PDF, and Unlock PDF modules are provided as technical utilities. You are solely responsible for verifying the legal validity of electronic signatures for your specific jurisdiction or contract, ensuring you have lawful authorization to unlock or modify protected documents, and safeguarding any passwords applied with Lock PDF (as locally encrypted files cannot be recovered by us if you forget your password).",
   },
   {
     title: "5. INTELLECTUAL PROPERTY & CONTENT OWNERSHIP",

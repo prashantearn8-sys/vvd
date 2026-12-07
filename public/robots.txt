@@ -1,3 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /download
+Disallow: /404
+
 Sitemap: https://monotranscoder.runs-on.dev/sitemap.xml

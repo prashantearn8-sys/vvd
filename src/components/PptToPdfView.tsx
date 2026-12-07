@@ -5,7 +5,6 @@
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import {
-  Presentation,
   FolderOpen,
   Zap,
   Layers,
@@ -57,9 +56,9 @@ export default function PptToPdfView({ onSuccess, initialFile }: PptToPdfViewPro
   const [deck, setDeck] = useState<ParsedPresentationDeck | null>(null);
   const [slides, setSlides] = useState<RenderedSlideScreenshot[]>([]);
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
-  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [, setIsParsing] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   // Screenshot-to-PDF Configuration

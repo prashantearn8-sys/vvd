@@ -4,7 +4,7 @@
  */
 
 import React, { useRef, useState, useEffect, useCallback } from "react";
-import { FileText, FolderOpen, Zap, ShieldCheck, UploadCloud } from "lucide-react";
+import { FolderOpen, Zap, ShieldCheck, UploadCloud } from "lucide-react";
 import { formatBytes, yieldFrame } from "../utils/imageProcessor";
 import { saveFile } from "../utils/db";
 import { compressPdfDocument } from "../utils/pdfProcessor";
@@ -35,7 +35,7 @@ export default function CompressPdfView({ onSuccess, askPassword, initialFile }:
   const [file, setFile] = useState<File | null>(null);
   const [, setPreviewUrl] = useState<string>("");
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   // Target size and compression level controls (default Target KB is 200 KB)

@@ -18,7 +18,7 @@ import { PDFDocument } from "pdf-lib";
 import { formatBytes, yieldFrame } from "../utils/imageProcessor";
 import { saveFile } from "../utils/db";
 import { loadPdfJsLibrary } from "../utils/pdfProcessor";
-import { encryptPdfBuffer } from "../utils/pdfCrypto";
+import { encryptPdfBuffer, decryptPdfBufferLossless } from "../utils/pdfCrypto";
 import { sanitizeFilename } from "../utils/sanitizer";
 import { useToast } from "../context/ToastContext";
 import { useFileDrop } from "../context/FileDropContext";
@@ -45,9 +45,9 @@ export default function LockPdfView({
   const [sourceOpenPassword, setSourceOpenPassword] = useState<string | undefined>(undefined);
   const [pageCount, setPageCount] = useState<number>(0);
   const [coverThumbUrl, setCoverThumbUrl] = useState<string>("");
-  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [, setIsParsing] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   // Password required to open the PDF
@@ -201,7 +201,7 @@ export default function LockPdfView({
         await yieldFrame();
         const page = await pdfJsDoc.getPage(p);
         const origVp = page.getViewport({ scale: 1.0 });
-        const renderVp = page.getViewport({ scale: 2.0 });
+        const renderVp = page.getViewport({ scale: 2.5 });
 
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(renderVp.width));
@@ -212,17 +212,18 @@ export default function LockPdfView({
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
         }
-        const jpgDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+        const pngBlob = await new Promise<Blob>((res, rej) =>
+          canvas.toBlob(
+            (b) => (b ? res(b) : rej(new Error("Canvas export failed"))),
+            "image/png"
+          )
+        );
         canvas.width = 0;
         canvas.height = 0;
         if (typeof page.cleanup === "function") page.cleanup();
 
-        const b64 = jpgDataUrl.split(",")[1] || "";
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-
-        const embedded = await outPdf.embedJpg(bytes);
+        const pngBytes = await pngBlob.arrayBuffer();
+        const embedded = await outPdf.embedPng(pngBytes);
         const pdfPage = outPdf.addPage([origVp.width, origVp.height]);
         pdfPage.drawImage(embedded, {
           x: 0,
@@ -235,7 +236,10 @@ export default function LockPdfView({
       if (typeof pdfJsDoc.destroy === "function") pdfJsDoc.destroy();
     }
 
-    const saved = await outPdf.save({ useObjectStreams: false });
+    const saved = await outPdf.save({
+      useObjectStreams: false,
+      objectsPerTick: Infinity,
+    });
     return new Uint8Array(saved).buffer;
   };
 
@@ -257,7 +261,18 @@ export default function LockPdfView({
       await yieldFrame();
       let targetBuffer = pdfBuffer;
       if (sourceOpenPassword) {
-        targetBuffer = await buildCleanPdfBufferViaPdfJs(pdfBuffer, sourceOpenPassword);
+        const lossless = await decryptPdfBufferLossless(
+          pdfBuffer,
+          sourceOpenPassword
+        );
+        if (lossless) {
+          targetBuffer = new Uint8Array(lossless).buffer;
+        } else {
+          targetBuffer = await buildCleanPdfBufferViaPdfJs(
+            pdfBuffer,
+            sourceOpenPassword
+          );
+        }
       }
 
       let encryptedBytes: Uint8Array;

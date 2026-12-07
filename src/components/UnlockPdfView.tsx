@@ -18,6 +18,7 @@ import { PDFDocument } from "pdf-lib";
 import { formatBytes, yieldFrame } from "../utils/imageProcessor";
 import { saveFile } from "../utils/db";
 import { loadPdfJsLibrary } from "../utils/pdfProcessor";
+import { decryptPdfBufferLossless } from "../utils/pdfCrypto";
 import { sanitizeFilename } from "../utils/sanitizer";
 import { useToast } from "../context/ToastContext";
 import { useFileDrop } from "../context/FileDropContext";
@@ -29,14 +30,6 @@ interface UnlockPdfViewProps {
   askPassword: (reason?: "wrong" | "required") => Promise<string | null>;
   initialFile?: File | null;
 }
-
-type RenderDpiPreset = "150_DPI" | "220_DPI" | "300_DPI";
-
-const DPI_SCALE_MAP: Record<RenderDpiPreset, { scale: number; label: string }> = {
-  "150_DPI": { scale: 1.5, label: "150 DPI (FAST)" },
-  "220_DPI": { scale: 2.1, label: "220 DPI (HD)" },
-  "300_DPI": { scale: 2.8, label: "300 DPI (PRINT)" },
-};
 
 export default function UnlockPdfView({
   onSuccess,
@@ -54,10 +47,9 @@ export default function UnlockPdfView({
   const [wasPasswordEncrypted, setWasPasswordEncrypted] = useState<boolean>(false);
   const [pageCount, setPageCount] = useState<number>(0);
   const [coverThumbUrl, setCoverThumbUrl] = useState<string>("");
-  const [renderDpi, setRenderDpi] = useState<RenderDpiPreset>("220_DPI");
-  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [, setIsParsing] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   const handleLoadPdfFile = useCallback(
@@ -192,7 +184,7 @@ export default function UnlockPdfView({
     try {
       await yieldFrame();
 
-      // If the PDF was NOT encrypted with a user open password and pdf-lib can load it cleanly, do a lossless clone
+      // 1. Try 100% lossless vector decryption/cloning first (no compression, original quality)
       let unlockedBytes: Uint8Array | null = null;
       if (!wasPasswordEncrypted) {
         try {
@@ -201,15 +193,17 @@ export default function UnlockPdfView({
           const copiedPages = await cleanDoc.copyPages(srcDoc, srcDoc.getPageIndices());
           for (const p of copiedPages) cleanDoc.addPage(p);
           unlockedBytes = await cleanDoc.save({
-            useObjectStreams: true,
+            useObjectStreams: false,
             objectsPerTick: Infinity,
           });
         } catch {
           unlockedBytes = null;
         }
+      } else {
+        unlockedBytes = await decryptPdfBufferLossless(pdfBuffer, verifiedPassword);
       }
 
-      // If encrypted with user/owner cipher, reconstruct clean unencrypted PDF via authenticated PDF.js session
+      // 2. Fallback for AES-encrypted PDFs: lossless uncompressed PNG pages at high print resolution
       if (!unlockedBytes) {
         const pdfjsLib = await loadPdfJsLibrary();
         const params: any = { data: new Uint8Array(pdfBuffer.slice(0)) };
@@ -217,7 +211,7 @@ export default function UnlockPdfView({
         pdfDocJs = await pdfjsLib.getDocument(params).promise;
 
         const outPdf = await PDFDocument.create();
-        const scale = DPI_SCALE_MAP[renderDpi].scale;
+        const scale = 2.5;
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d");
 
@@ -237,17 +231,16 @@ export default function UnlockPdfView({
             await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
           }
 
-          const jpgBlob = await new Promise<Blob>((res, rej) =>
+          const pngBlob = await new Promise<Blob>((res, rej) =>
             canvas.toBlob(
               (b) => (b ? res(b) : rej(new Error("Canvas export failed"))),
-              "image/jpeg",
-              0.9
+              "image/png"
             )
           );
-          const jpgBytes = await jpgBlob.arrayBuffer();
-          const embeddedJpg = await outPdf.embedJpg(jpgBytes);
+          const pngBytes = await pngBlob.arrayBuffer();
+          const embeddedPng = await outPdf.embedPng(pngBytes);
           const newPage = outPdf.addPage([origVp.width, origVp.height]);
-          newPage.drawImage(embeddedJpg, {
+          newPage.drawImage(embeddedPng, {
             x: 0,
             y: 0,
             width: origVp.width,
@@ -262,7 +255,7 @@ export default function UnlockPdfView({
 
         setProgressMsg("SAVING_UNLOCKED_PDF...");
         unlockedBytes = await outPdf.save({
-          useObjectStreams: true,
+          useObjectStreams: false,
           objectsPerTick: Infinity,
         });
       }
@@ -484,36 +477,6 @@ export default function UnlockPdfView({
                 </div>
               )}
 
-              {wasPasswordEncrypted && (
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-mono font-bold uppercase text-zinc-300">
-                    RECONSTRUCTION QUALITY:
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(["150_DPI", "220_DPI", "300_DPI"] as RenderDpiPreset[]).map((dpi) => (
-                      <button
-                        key={dpi}
-                        type="button"
-                        onClick={() => setRenderDpi(dpi)}
-                        className={`py-2 px-2 rounded-lg font-mono text-[11px] font-bold uppercase border-2 transition-all cursor-pointer ${
-                          renderDpi === dpi
-                            ? "bg-white text-black border-white"
-                            : "bg-black text-zinc-300 border-zinc-800 hover:border-zinc-600"
-                        }`}
-                      >
-                        {DPI_SCALE_MAP[dpi].label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="bg-black border border-zinc-800 rounded-lg p-3.5 text-xs font-mono text-zinc-400 space-y-1.5">
-                <p className="text-white font-bold uppercase">WHAT WILL BE REMOVED:</p>
-                <p>• User Open Password prompt on launch</p>
-                <p>• Owner Permission locks (Printing, Copying, Annotating)</p>
-                <p>• Standard Security Handler (/Encrypt dictionary)</p>
-              </div>
             </div>
 
             <button

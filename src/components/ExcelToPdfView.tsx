@@ -5,7 +5,6 @@
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import {
-  Table as TableIcon,
   FolderOpen,
   Zap,
   Layers,
@@ -335,9 +334,9 @@ export default function ExcelToPdfView({ onSuccess, initialFile }: ExcelToPdfVie
   const [file, setFile] = useState<File | null>(null);
   const [sheets, setSheets] = useState<ParsedWorksheet[]>([]);
   const [activeSheetIdx, setActiveSheetIdx] = useState<number>(0);
-  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [, setIsParsing] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   // Layout & Table Options

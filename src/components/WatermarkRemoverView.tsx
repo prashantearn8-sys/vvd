@@ -16,11 +16,13 @@ import {
   FolderOpen,
   Zap,
   Layers,
+  ScanSearch,
 } from "lucide-react";
 import { PDFDocument, PDFName } from "pdf-lib";
 import JSZip from "jszip";
 import { saveFile } from "../utils/db";
 import { loadPdfJsLibrary } from "../utils/pdfProcessor";
+import { autoDetectWatermarks } from "../utils/watermarkDetector";
 import { useFileDrop } from "../context/FileDropContext";
 import { useToast } from "../context/ToastContext";
 import ModuleIconBadge from "./ModuleIconBadge";
@@ -59,7 +61,7 @@ type DrawTool = "box" | "brush";
  */
 async function stripPdfAnnotationWatermarks(arrayBuffer: ArrayBuffer): Promise<Uint8Array> {
   try {
-    const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+    const pdfDoc = await PDFDocument.load(arrayBuffer);
     const pages = pdfDoc.getPages();
     for (const page of pages) {
       const annotsRef = page.node.get(PDFName.of("Annots"));
@@ -716,6 +718,7 @@ export default function WatermarkRemoverView({
   const [showOriginal, setShowOriginal] = useState<boolean>(false);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [isLoadingFile, setIsLoadingFile] = useState<boolean>(false);
+  const [isAutoDetecting, setIsAutoDetecting] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [processingStep, setProcessingStep] = useState<string>("");
   const [processingProgress, setProcessingProgress] = useState<number>(0);
@@ -1141,6 +1144,56 @@ export default function WatermarkRemoverView({
     setBrushStrokes((prev) => prev.filter((s) => s.pageIndex !== currentPage));
   };
 
+  const handleAutoDetectWatermark = async () => {
+    if (pageCanvases.length === 0 || isAutoDetecting) return;
+    setIsAutoDetecting(true);
+    try {
+      await new Promise((r) => setTimeout(r, 20));
+      const result = autoDetectWatermarks(
+        pageCanvases,
+        currentPage,
+        fileType || (isImageMode ? "image" : "pdf")
+      );
+
+      if (result.boxes.length === 0) {
+        showToast(result.summary, "info");
+        return;
+      }
+
+      const detectedBoxes: MaskBox[] = result.boxes.map((b, idx) => ({
+        id: `auto-${Date.now()}-${idx}`,
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        pageIndex: b.scope === "all" || applyToAllPages ? "all" : currentPage,
+      }));
+
+      // Replace any previous auto-detected boxes on this scope while keeping manual user boxes
+      setMaskBoxes((prev) => [
+        ...prev.filter((b) => !b.id.startsWith("auto-")),
+        ...detectedBoxes,
+      ]);
+
+      if (result.suggestedLightnessCutoff !== undefined && (fileType === "pdf" || removalMode !== "inpaint_patch")) {
+        setLightnessCutoff(result.suggestedLightnessCutoff);
+      }
+      if (result.suggestedTintTolerance !== undefined && (fileType === "pdf" || removalMode !== "inpaint_patch")) {
+        setTintTolerance(result.suggestedTintTolerance);
+      }
+
+      if (result.boxes.some((b) => b.scope === "all")) {
+        setApplyToAllPages(true);
+      }
+
+      showToast(result.summary, "success");
+    } catch (err: any) {
+      showToast(err?.message || "Auto-detect failed.", "error");
+    } finally {
+      setIsAutoDetecting(false);
+    }
+  };
+
   const handleExportCleaned = async () => {
     if (!files.length || pageCanvases.length === 0) return;
     setIsProcessing(true);
@@ -1477,6 +1530,16 @@ export default function WatermarkRemoverView({
                 </button>
                 <button
                   type="button"
+                  onClick={handleAutoDetectWatermark}
+                  disabled={isAutoDetecting || pageCanvases.length === 0}
+                  className="px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold uppercase bg-emerald-500 hover:bg-emerald-400 text-black border border-emerald-400 disabled:opacity-45 cursor-pointer flex items-center gap-1.5 transition-all"
+                  title="Automatically scan and mask repeating stamps, diagonal watermarks, or corner logos"
+                >
+                  <ScanSearch className="w-3.5 h-3.5" />
+                  <span>{isAutoDetecting ? "SCANNING..." : "AUTO DETECT"}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleUndoMask}
                   disabled={maskBoxes.length === 0 && brushStrokes.length === 0}
                   className="px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold uppercase bg-black text-zinc-300 border border-zinc-700 hover:border-white disabled:opacity-35 cursor-pointer flex items-center gap-1"
@@ -1766,10 +1829,19 @@ export default function WatermarkRemoverView({
           {/* Right Column: Removal Engine Controls */}
           <div className="lg:col-span-5 bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 flex flex-col justify-between space-y-5">
             <div className="space-y-5">
-              <div className="border-b border-zinc-800 pb-3">
+              <div className="border-b border-zinc-800 pb-3 flex items-center justify-between gap-2">
                 <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-white">
                   WATERMARK REMOVAL PARAMETERS
                 </h2>
+                <button
+                  type="button"
+                  onClick={handleAutoDetectWatermark}
+                  disabled={isAutoDetecting || pageCanvases.length === 0}
+                  className="px-2.5 py-1 rounded font-mono text-[10px] font-bold uppercase bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/50 cursor-pointer flex items-center gap-1 disabled:opacity-45 transition-colors"
+                >
+                  <ScanSearch className="w-3 h-3" />
+                  <span>{isAutoDetecting ? "SCANNING..." : "AUTO DETECT"}</span>
+                </button>
               </div>
 
               {/* Engine Mode Selector */}

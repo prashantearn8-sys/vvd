@@ -27,12 +27,15 @@ import { useFileDrop } from "../context/FileDropContext";
 import { logger } from "../utils/logger";
 import ModuleIconBadge from "./ModuleIconBadge";
 import BulkImageQueueDock from "./BulkImageQueueDock";
+import BulkApplyAllBar from "./BulkApplyAllBar";
 
 interface ConvertImgViewProps {
   onSuccess: () => void;
   initialFile?: File | null;
   initialFiles?: File[] | null;
 }
+
+type TargetFmtOption = "JPG" | "JPEG" | "PNG" | "WEBP" | "AVIF";
 
 export default function ConvertImgView({
   onSuccess,
@@ -44,9 +47,7 @@ export default function ConvertImgView({
   const [files, setFiles] = useState<File[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [previewUrl, setPreviewUrl] = useState<string>("");
-  const [targetFmt, setTargetFmt] = useState<
-    "JPG" | "JPEG" | "PNG" | "WEBP" | "AVIF"
-  >("PNG");
+  const [targetFmts, setTargetFmts] = useState<TargetFmtOption[]>([]);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progressText, setProgressText] = useState<string>("CONVERTING...");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
@@ -58,6 +59,24 @@ export default function ConvertImgView({
   const previewUrlRef = useRef<string>("");
 
   const file = files[activeIndex] || null;
+  const targetFmt: TargetFmtOption = targetFmts[activeIndex] || "PNG";
+
+  const setTargetFmt = (fmt: TargetFmtOption) => {
+    setTargetFmts((prev) =>
+      prev.map((item, idx) => (idx === activeIndex ? fmt : item))
+    );
+  };
+
+  const handleApplyToAll = () => {
+    setTargetFmts((prev) => prev.map(() => targetFmt));
+    showToast(
+      `Applied target format (${targetFmt}) to all ${files.length} images.`,
+      "success"
+    );
+  };
+
+  const allSynced =
+    targetFmts.length <= 1 || targetFmts.every((f) => f === targetFmt);
 
   const getSourceFormat = useCallback((f: File | null): string => {
     if (!f) return "";
@@ -106,23 +125,26 @@ export default function ConvertImgView({
         return;
       }
 
+      const sourceFmt = getSourceFormat(valid[0]);
+      const available = supportedFormats.filter((fmt) => {
+        if (sourceFmt === "JPG" || sourceFmt === "JPEG") {
+          return fmt !== "JPG" && fmt !== "JPEG";
+        }
+        return fmt !== sourceFmt;
+      });
+      const fallbackFmt: TargetFmtOption = available[0] || "PNG";
+
       setFiles((prev) => {
         const next = [...prev, ...valid];
         if (prev.length === 0 && next.length > 0) {
           setActiveIndex(0);
           setPreviewForFile(next[0]);
-          const sourceFmt = getSourceFormat(next[0]);
-          const available = supportedFormats.filter((fmt) => {
-            if (sourceFmt === "JPG" || sourceFmt === "JPEG") {
-              return fmt !== "JPG" && fmt !== "JPEG";
-            }
-            return fmt !== sourceFmt;
-          });
-          if (available.length > 0) {
-            setTargetFmt(available[0]);
-          }
         }
         return next;
+      });
+      setTargetFmts((prev) => {
+        const base = prev.length > 0 ? prev[0] : fallbackFmt;
+        return [...prev, ...valid.map(() => base)];
       });
     },
     [showToast, getSourceFormat, supportedFormats, setPreviewForFile]
@@ -178,6 +200,7 @@ export default function ConvertImgView({
       }
       return next;
     });
+    setTargetFmts((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const reorderQueueItem = (fromIdx: number, toIdx: number) => {
@@ -190,6 +213,13 @@ export default function ConvertImgView({
       setPreviewForFile(next[toIdx]);
       return next;
     });
+    setTargetFmts((prev) => {
+      if (toIdx < 0 || toIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
   };
 
   const handleReset = () => {
@@ -198,6 +228,7 @@ export default function ConvertImgView({
       previewUrlRef.current = "";
     }
     setFiles([]);
+    setTargetFmts([]);
     setActiveIndex(0);
     setPreviewUrl("");
     setIsProcessing(false);
@@ -255,39 +286,47 @@ export default function ConvertImgView({
 
         for (let i = 0; i < files.length; i++) {
           const f = files[i];
+          const itemFmt = targetFmts[i] || targetFmt;
+          const itemMime = formatMap[itemFmt] || "image/jpeg";
+          const itemExt =
+            itemFmt.toLowerCase() === "jpeg" ? "jpg" : itemFmt.toLowerCase();
           totalOrigBytes += f.size;
           setProgressText(`CONVERTING ${i + 1} / ${files.length}...`);
           await yieldFrame();
-          const res = await processImageClientSide(f, 0.9, 1.0, mimeType, 0);
+          const res = await processImageClientSide(f, 0.9, 1.0, itemMime, 0);
           if (res && res.blob) {
             const cleanName = sanitizeFilename(f.name.replace(/\.[^/.]+$/, ""));
-            const outFilename = `${cleanName}_converted.${outExt}`;
+            const outFilename = `${cleanName}_converted.${itemExt}`;
             zip.file(outFilename, res.blob);
             bulkItems.push({
               blob: res.blob,
               filename: outFilename,
               size: res.blob.size,
-              format: mimeType,
+              format: itemMime,
               originalName: f.name,
               originalSize: f.size,
             });
           }
         }
 
+        const uniqueFmts = Array.from(new Set(targetFmts));
+        const fmtSummary = uniqueFmts.length === 1 ? uniqueFmts[0] : "MIXED";
         const zipBlob = await zip.generateAsync({ type: "blob" });
         await saveFile("convert_img", {
           blob: zipBlob,
-          filename: `converted_${bulkItems.length}_images_${outExt}.zip`,
+          filename: `converted_${bulkItems.length}_images_${
+            uniqueFmts.length === 1 ? outExt : "batch"
+          }.zip`,
           size: zipBlob.size,
           format: "application/zip",
           originalName: `${files.length} Images`,
           originalSize: totalOrigBytes,
-          statusNote: `Bulk Converted ${bulkItems.length} Images to ${targetFmt} • Direct No-ZIP & ZIP Ready`,
+          statusNote: `Bulk Converted ${bulkItems.length} Images (${fmtSummary}) • Direct No-ZIP & ZIP Ready`,
           bulkItems,
         });
 
         showToast(
-          `Converted ${bulkItems.length} images to ${targetFmt} successfully.`,
+          `Converted ${bulkItems.length} images successfully.`,
           "success"
         );
         onSuccess();
@@ -390,22 +429,34 @@ export default function ConvertImgView({
           </div>
         </div>
       ) : (
-        <div className="max-w-3xl mx-auto space-y-6">
-          <BulkImageQueueDock
-            files={files}
-            activeIndex={activeIndex}
-            onSelectIndex={selectQueueItem}
-            onRemoveIndex={removeQueueItem}
-            onReorder={reorderQueueItem}
-            onAddFilesTrigger={() => fileInputRef.current?.click()}
-            onDropFiles={(dropped) => validateAndSetupFiles(dropped)}
-            onClearAll={handleReset}
-            accentColor="cyan"
-            previewUrl={previewUrl}
-          />
+        <div
+          className={
+            files.length > 1
+              ? "max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+              : "max-w-3xl mx-auto space-y-6"
+          }
+        >
+          <div className={files.length > 1 ? "lg:col-span-7 min-w-0" : ""}>
+            <BulkImageQueueDock
+              files={files}
+              activeIndex={activeIndex}
+              onSelectIndex={selectQueueItem}
+              onRemoveIndex={removeQueueItem}
+              onReorder={reorderQueueItem}
+              onAddFilesTrigger={() => fileInputRef.current?.click()}
+              onDropFiles={(dropped) => validateAndSetupFiles(dropped)}
+              onClearAll={handleReset}
+              accentColor="cyan"
+              previewUrl={previewUrl}
+            />
+          </div>
 
           {file && (
-            <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-6 space-y-6">
+            <div
+              className={`bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 sm:p-6 space-y-5 ${
+                files.length > 1 ? "lg:col-span-5 lg:sticky lg:top-20" : ""
+              }`}
+            >
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                 <h3 className="font-mono font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 text-white">
                   <FolderOpen className="w-4 h-4" /> CONVERT_SETTINGS.CFG
@@ -420,7 +471,22 @@ export default function ConvertImgView({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <BulkApplyAllBar
+                fileCount={files.length}
+                activeIndex={activeIndex}
+                unitLabel="images"
+                onApplyToAll={handleApplyToAll}
+                settingSummary={targetFmt}
+                allSynced={allSynced}
+              />
+
+              <div
+                className={
+                  files.length > 1
+                    ? "space-y-5"
+                    : "grid grid-cols-1 md:grid-cols-2 gap-6"
+                }
+              >
                 <div className="bg-black border-2 border-zinc-800 p-4 rounded-lg space-y-2 text-xs font-mono flex flex-col justify-center">
                   <div className="flex justify-between border-b border-zinc-800 pb-1.5">
                     <span className="text-zinc-400">ACTIVE_FILE:</span>

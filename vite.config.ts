@@ -64,8 +64,7 @@ function buildNoscriptForRoute(canonicalPath: string): string {
           <a href="/merge-pdf">Merge PDF</a> |
           <a href="/split-pdf">Split PDF</a> |
           <a href="/compress-pdf">Compress PDF</a> |
-          <a href="/sign-pdf">Sign PDF</a> |
-          <a href="/passport-photo-maker">Passport Photo</a> |
+          <a href="/sign-document">Sign Document</a> |
           <a href="/privacy">Privacy Policy</a>
         </p>
       </main>
@@ -205,6 +204,7 @@ function seoAndPrerenderPlugin(): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
+  const isProd = mode === 'production';
   return {
     plugins: [
       react(),
@@ -253,14 +253,14 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          // Precache ONLY index.html + includeAssets icons (~70KB total) so installing/downloading the app is instant (<1s).
-          // Individual tool chunks, fonts, and media engines are cached on-demand via runtimeCaching below.
-          globPatterns: ['index.html'],
+          // Precache ONLY includeAssets icons + manifest (~70KB total) so installing is instant (<1s).
+          // HTML navigations use NetworkFirst so fresh deploys never serve stale hashed JS chunk references,
+          // while still falling back to cached pages when offline.
+          globPatterns: [],
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallback: null,
           runtimeCaching: [
             {
               // Hashed Vite JS/CSS/font bundles: instant CacheFirst after first load
@@ -277,19 +277,29 @@ export default defineConfig(({ mode }) => {
                 },
               },
             },
-            {
-              // Same-origin navigations & static public files
-              urlPattern: ({ sameOrigin, request }) => sameOrigin && request.mode === 'navigate',
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'mono-pages-cache',
-                networkTimeoutSeconds: 3,
-                expiration: {
-                  maxEntries: 40,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
-                },
-              },
-            },
+            ...(isProd
+              ? [
+                  {
+                    // Same-origin navigations in production builds
+                    urlPattern: ({
+                      sameOrigin,
+                      request,
+                    }: {
+                      sameOrigin: boolean;
+                      request: Request;
+                    }) => sameOrigin && request.mode === 'navigate',
+                    handler: 'NetworkFirst' as const,
+                    options: {
+                      cacheName: 'mono-pages-cache',
+                      networkTimeoutSeconds: 3,
+                      expiration: {
+                        maxEntries: 40,
+                        maxAgeSeconds: 60 * 60 * 24 * 7,
+                      },
+                    },
+                  },
+                ]
+              : []),
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -321,10 +331,7 @@ export default defineConfig(({ mode }) => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'classic',
-          navigateFallback: 'index.html',
-          suppressWarnings: true,
+          enabled: false,
         },
       }),
     ],

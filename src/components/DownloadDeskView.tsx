@@ -116,7 +116,10 @@ export default function DownloadDeskView({
 
   useEffect(() => {
     const item = getFileSync(toolKey);
-    if (!item) return;
+    if (!item) {
+      onAnotherFile();
+      return;
+    }
     setData(item);
     setPreviewPageIndex(0);
     setCompareOriginal(false);
@@ -259,7 +262,8 @@ export default function DownloadDeskView({
     ctx.fillRect(playX, 0, 2, h);
   }, [audioPeaks, audioCurrentTime, audioMeta]);
 
-  const getOutputExtension = (fmt: string): string => {
+  const getOutputExtension = (rawFmt: string): string => {
+    const fmt = (rawFmt || "").split(";")[0].trim().toLowerCase();
     if (
       fmt === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
       fmt === "application/docx" ||
@@ -295,7 +299,7 @@ export default function DownloadDeskView({
       const sub = fmt.split("/")[1];
       return sub === "jpeg" ? "jpg" : sub;
     }
-    return fmt.toLowerCase() || "dat";
+    return fmt || "dat";
   };
 
   const handleDownload = () => {
@@ -572,7 +576,8 @@ export default function DownloadDeskView({
                   </span>
                   <span>•</span>
                   <span className="text-sky-400 font-bold">
-                    {formatTimeSec(videoCurrentTime)} / {formatTimeSec(videoMeta.duration)}
+                    {formatTimeSec(videoCurrentTime)}
+                    {videoMeta.duration > 0 ? ` / ${formatTimeSec(videoMeta.duration)}` : ""}
                   </span>
                 </div>
               )}
@@ -593,6 +598,16 @@ export default function DownloadDeskView({
                         height: v.videoHeight || 720,
                         duration: Number.isFinite(v.duration) ? v.duration : 0,
                       });
+                    }}
+                    onDurationChange={(e) => {
+                      const v = e.currentTarget;
+                      if (Number.isFinite(v.duration) && v.duration > 0) {
+                        setVideoMeta((prev) => ({
+                          width: prev?.width || v.videoWidth || 1280,
+                          height: prev?.height || v.videoHeight || 720,
+                          duration: v.duration,
+                        }));
+                      }
                     }}
                     onPlay={() => setIsVideoPlaying(true)}
                     onPause={() => setIsVideoPlaying(false)}

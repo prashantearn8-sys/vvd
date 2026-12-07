@@ -33,6 +33,17 @@ import { useFileDrop } from "../context/FileDropContext";
 import { useToast } from "../context/ToastContext";
 import ModuleIconBadge from "./ModuleIconBadge";
 import { encodeAnimatedGif } from "./VideoConverterView";
+import {
+  waitForVideoReady,
+  seekVideoSafely,
+  createSafeMediaRecorder,
+  extractFilmstripThumbnails,
+} from "../utils/videoExportHelper";
+import {
+  addCutPoint,
+  getKeptSegments,
+} from "../utils/timelineClips";
+import VideoStudioTimeline, { TimelineTool } from "./VideoStudioTimeline";
 
 interface VideoEditorViewProps {
   onSuccess: () => void;
@@ -85,6 +96,14 @@ export default function VideoEditorView({
   const [trimEnd, setTrimEnd] = useState<number>(10);
   const [splitPartsCount, setSplitPartsCount] = useState<number>(2);
 
+  // Premiere Pro Razor Scissors & Filmstrip Timeline State
+  const [cutPoints, setCutPoints] = useState<number[]>([]);
+  const [deletedClips, setDeletedClips] = useState<Record<string, boolean>>({});
+  const [activeTimelineTool, setActiveTimelineTool] =
+    useState<TimelineTool>("select");
+  const [thumbnails, setThumbnails] = useState<string[]>([]);
+  const [isLoadingThumbs, setIsLoadingThumbs] = useState<boolean>(false);
+
   // Transform, Resize, Frame Rate, Speed & Reverse
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [reverseVideo, setReverseVideo] = useState<boolean>(false);
@@ -118,6 +137,8 @@ export default function VideoEditorView({
   const [watermarkLogoFile, setWatermarkLogoFile] = useState<File | null>(null);
   const [watermarkLogoImg, setWatermarkLogoImg] =
     useState<HTMLImageElement | null>(null);
+  const [watermarkLogoPreviewUrl, setWatermarkLogoPreviewUrl] =
+    useState<string>("");
   const [watermarkCorner, setWatermarkCorner] =
     useState<WatermarkCorner>("bottom-right");
   const [watermarkOpacity, setWatermarkOpacity] = useState<number>(80);
@@ -138,34 +159,50 @@ export default function VideoEditorView({
   // Apply preset defaults when navigated from a specific tool card on HomeView
   useEffect(() => {
     if (!initialPreset) return;
-    if (initialPreset === "cut_video") {
+    if (initialPreset === "cut_video" || initialPreset === "cut_middle") {
       setTimelineMode("cut_out_middle");
-    } else if (initialPreset === "split_video") {
+      setActiveTimelineTool("razor");
+    } else if (initialPreset === "split_video" || initialPreset === "split") {
       setTimelineMode("split_clips");
-    } else if (initialPreset === "rotate_video") {
+      setActiveTimelineTool("razor");
+    } else if (initialPreset === "rotate_video" || initialPreset === "rotate") {
       setRotation(90);
-    } else if (initialPreset === "flip_video") {
+    } else if (initialPreset === "flip_video" || initialPreset === "flip") {
       setFlipH(true);
-    } else if (initialPreset === "crop_video" || initialPreset === "aspect_ratio") {
+    } else if (
+      initialPreset === "crop_video" ||
+      initialPreset === "crop" ||
+      initialPreset === "aspect_ratio" ||
+      initialPreset === "aspect"
+    ) {
       setAspectPreset("9:16");
-    } else if (initialPreset === "resize_video") {
+    } else if (initialPreset === "resize_video" || initialPreset === "resize") {
       setResizePreset("720");
-    } else if (initialPreset === "frame_rate") {
+    } else if (initialPreset === "frame_rate" || initialPreset === "fps") {
       setFps(60);
-    } else if (initialPreset === "change_speed") {
+    } else if (initialPreset === "change_speed" || initialPreset === "speed") {
       setPlaybackSpeed(1.5);
-    } else if (initialPreset === "reverse_video") {
+    } else if (
+      initialPreset === "reverse_video" ||
+      initialPreset === "reverse"
+    ) {
       setReverseVideo(true);
-    } else if (initialPreset === "change_volume") {
+    } else if (
+      initialPreset === "change_volume" ||
+      initialPreset === "volume"
+    ) {
       setVolumePct(200);
       setMuteAudio(false);
-    } else if (initialPreset === "remove_audio") {
+    } else if (initialPreset === "remove_audio" || initialPreset === "mute") {
       setMuteAudio(true);
-    } else if (initialPreset === "add_text") {
+    } else if (initialPreset === "add_text" || initialPreset === "text") {
       setOverlayText("SAMPLE CAPTION");
-    } else if (initialPreset === "add_watermark") {
+    } else if (
+      initialPreset === "add_watermark" ||
+      initialPreset === "watermark"
+    ) {
       setWatermarkText("CONFIDENTIAL");
-    } else if (initialPreset === "fix_video") {
+    } else if (initialPreset === "fix_video" || initialPreset === "fix") {
       setRepairMode(true);
     }
   }, [initialPreset]);
@@ -174,14 +211,51 @@ export default function VideoEditorView({
   useEffect(() => {
     if (!watermarkLogoFile) {
       setWatermarkLogoImg(null);
+      setWatermarkLogoPreviewUrl("");
       return;
     }
     const u = URL.createObjectURL(watermarkLogoFile);
+    setWatermarkLogoPreviewUrl(u);
     const img = new Image();
     img.onload = () => setWatermarkLogoImg(img);
     img.src = u;
     return () => URL.revokeObjectURL(u);
   }, [watermarkLogoFile]);
+
+  // Sync live audio & playback speed changes directly to the preview <video>
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.playbackRate = playbackSpeed;
+    v.muted = muteAudio;
+    v.volume = Math.max(0, Math.min(1, volumePct / 100));
+  }, [playbackSpeed, muteAudio, volumePct]);
+
+  // Extract timeline filmstrip thumbnails whenever a new video loads
+  useEffect(() => {
+    if (!videoUrl) {
+      setThumbnails([]);
+      setIsLoadingThumbs(false);
+      return;
+    }
+    const signal = { cancelled: false };
+    setIsLoadingThumbs(true);
+    setThumbnails([]);
+    extractFilmstripThumbnails(videoUrl, 12, 140, signal)
+      .then((thumbs) => {
+        if (!signal.cancelled) {
+          setThumbnails(thumbs);
+        }
+      })
+      .finally(() => {
+        if (!signal.cancelled) {
+          setIsLoadingThumbs(false);
+        }
+      });
+    return () => {
+      signal.cancelled = true;
+    };
+  }, [videoUrl]);
 
   const handleFileSelected = useCallback(
     (f: File) => {
@@ -200,6 +274,9 @@ export default function VideoEditorView({
       setFile(f);
       setVideoUrl(url);
       setIsPlaying(false);
+      setCurrentTime(0);
+      setCutPoints([]);
+      setDeletedClips({});
     },
     [videoUrl, showToast]
   );
@@ -231,10 +308,16 @@ export default function VideoEditorView({
     if (!v) return;
     const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 10;
     setDuration(dur);
-    if (initialPreset === "cut_video" && dur > 3) {
+    if (
+      (initialPreset === "cut_video" || initialPreset === "cut_middle") &&
+      dur > 3
+    ) {
       setTrimStart(Number((dur * 0.25).toFixed(1)));
       setTrimEnd(Number((dur * 0.75).toFixed(1)));
-    } else if (initialPreset === "split_video" && dur > 1) {
+    } else if (
+      (initialPreset === "split_video" || initialPreset === "split") &&
+      dur > 1
+    ) {
       setTrimStart(0);
       setTrimEnd(Number((dur * 0.5).toFixed(1)));
     } else {
@@ -244,11 +327,93 @@ export default function VideoEditorView({
     setVideoDims({ w: v.videoWidth || 1280, h: v.videoHeight || 720 });
   };
 
+  // Premiere Pro Razor Cut Helpers
+  const handleAddRazorCut = useCallback(
+    (timeSec: number) => {
+      const rangeStart = timelineMode === "trim_keep" ? trimStart : 0;
+      const rangeEnd = timelineMode === "trim_keep" ? trimEnd : duration;
+      const updated = addCutPoint(cutPoints, timeSec, rangeStart, rangeEnd);
+      if (!updated) {
+        showToast(
+          "Place razor cuts inside the active timeline range (not right on an edge or existing cut).",
+          "info"
+        );
+        return;
+      }
+      setCutPoints(updated);
+      setDeletedClips({});
+      showToast(
+        `Added razor cut at ${formatTimecode(timeSec)} (${updated.length + 1} clips)`,
+        "success"
+      );
+    },
+    [cutPoints, timelineMode, trimStart, trimEnd, duration, showToast]
+  );
+
+  const handleRemoveRazorCut = useCallback((cutTime: number) => {
+    setCutPoints((prev) => prev.filter((c) => Math.abs(c - cutTime) > 0.01));
+    setDeletedClips({});
+  }, []);
+
+  const handleClearRazorCuts = useCallback(() => {
+    setCutPoints([]);
+    setDeletedClips({});
+  }, []);
+
+  const handleToggleDeleteClip = useCallback((clipKey: string) => {
+    setDeletedClips((prev) => ({
+      ...prev,
+      [clipKey]: !prev[clipKey],
+    }));
+  }, []);
+
+  const handleSeek = useCallback(
+    (timeSec: number) => {
+      const clamped = Math.max(0, Math.min(duration || 0, timeSec));
+      setCurrentTime(clamped);
+      if (videoRef.current) {
+        videoRef.current.currentTime = clamped;
+      }
+    },
+    [duration]
+  );
+
   const handleTimeUpdate = () => {
     const v = videoRef.current;
     if (!v) return;
-    setCurrentTime(v.currentTime);
-    if (timelineMode === "trim_keep" && v.currentTime >= trimEnd) {
+    const t = v.currentTime;
+    setCurrentTime(t);
+
+    if (cutPoints.length > 0 && !v.paused) {
+      const rangeStart = timelineMode === "trim_keep" ? trimStart : 0;
+      const rangeEnd = timelineMode === "trim_keep" ? trimEnd : duration;
+      const kept = getKeptSegments(rangeStart, rangeEnd, cutPoints, deletedClips);
+      if (kept.length > 0) {
+        const insideKept = kept.some(
+          (seg) => t >= seg.start - 0.04 && t <= seg.end - 0.03
+        );
+        if (!insideKept) {
+          const nextSeg = kept.find((seg) => seg.start > t - 0.02);
+          if (nextSeg) {
+            v.currentTime = nextSeg.start;
+            return;
+          }
+          if (loopPreview) {
+            v.currentTime = kept[0].start;
+            v.play().catch(() => {});
+          } else {
+            v.pause();
+            setIsPlaying(false);
+          }
+          return;
+        }
+      }
+    } else if (timelineMode === "cut_out_middle" && !v.paused) {
+      if (t >= trimStart && t < trimEnd - 0.05) {
+        v.currentTime = trimEnd;
+        return;
+      }
+    } else if (timelineMode === "trim_keep" && t >= trimEnd) {
       if (loopPreview) {
         v.currentTime = trimStart;
         v.play().catch(() => {});
@@ -259,11 +424,23 @@ export default function VideoEditorView({
     }
   };
 
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
-      if (
+      if (cutPoints.length > 0) {
+        const rangeStart = timelineMode === "trim_keep" ? trimStart : 0;
+        const rangeEnd = timelineMode === "trim_keep" ? trimEnd : duration;
+        const kept = getKeptSegments(rangeStart, rangeEnd, cutPoints, deletedClips);
+        if (kept.length > 0) {
+          const insideKept = kept.some(
+            (seg) => v.currentTime >= seg.start && v.currentTime < seg.end - 0.05
+          );
+          if (!insideKept) {
+            v.currentTime = kept[0].start;
+          }
+        }
+      } else if (
         timelineMode === "trim_keep" &&
         (v.currentTime < trimStart || v.currentTime >= trimEnd)
       ) {
@@ -271,30 +448,102 @@ export default function VideoEditorView({
       }
       v.playbackRate = playbackSpeed;
       v.muted = muteAudio;
-      v.volume = Math.min(1, volumePct / 100);
-      v.play();
-      setIsPlaying(true);
+      v.volume = Math.max(0, Math.min(1, volumePct / 100));
+      v.play()
+        .then(() => setIsPlaying(true))
+        .catch(() => {
+          v.muted = true;
+          v.play()
+            .then(() => setIsPlaying(true))
+            .catch(() => setIsPlaying(false));
+        });
     } else {
       v.pause();
       setIsPlaying(false);
     }
-  };
+  }, [
+    cutPoints,
+    deletedClips,
+    duration,
+    muteAudio,
+    playbackSpeed,
+    timelineMode,
+    trimEnd,
+    trimStart,
+    volumePct,
+  ]);
 
-  const stepFrame = (deltaFrames: number) => {
-    const v = videoRef.current;
-    if (!v) return;
-    v.pause();
-    setIsPlaying(false);
-    const next = Math.max(
-      0,
-      Math.min(duration, v.currentTime + deltaFrames * (1 / fps))
-    );
-    v.currentTime = next;
-    setCurrentTime(next);
-  };
+  const stepFrame = useCallback(
+    (deltaFrames: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      v.pause();
+      setIsPlaying(false);
+      const next = Math.max(
+        0,
+        Math.min(duration, v.currentTime + deltaFrames * (1 / fps))
+      );
+      v.currentTime = next;
+      setCurrentTime(next);
+    },
+    [duration, fps]
+  );
+
+  // Premiere Pro keyboard shortcuts: [V] Select, [C] Razor Scissors, [Space] Play/Pause, [I/O] In/Out, Arrows ±1F
+  useEffect(() => {
+    if (!file) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === "v" || e.key === "V") {
+        setActiveTimelineTool("select");
+      } else if (e.key === "c" || e.key === "C") {
+        setActiveTimelineTool("razor");
+      } else if (e.key === "i" || e.key === "I") {
+        if (timelineMode !== "split_clips") {
+          const clamped = Math.max(0, Math.min(trimEnd - 0.1, currentTime));
+          setTrimStart(Number(clamped.toFixed(2)));
+        }
+      } else if (e.key === "o" || e.key === "O") {
+        const clamped = Math.min(duration, Math.max(trimStart + 0.1, currentTime));
+        setTrimEnd(Number(clamped.toFixed(2)));
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepFrame(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepFrame(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    file,
+    togglePlay,
+    stepFrame,
+    timelineMode,
+    trimStart,
+    trimEnd,
+    currentTime,
+    duration,
+  ]);
 
   const resetAllAdjustments = () => {
     setTimelineMode("trim_keep");
+    setCutPoints([]);
+    setDeletedClips({});
+    setActiveTimelineTool("select");
     setRotation(0);
     setFlipH(false);
     setFlipV(false);
@@ -476,13 +725,20 @@ export default function VideoEditorView({
     outW: number,
     outH: number,
     segments: { start: number; end: number }[],
-    selectedMime: string
-  ): Promise<{ blob: Blob; firstPreview: string }> => {
+    desiredContainer: "mp4" | "webm"
+  ): Promise<{
+    blob: Blob;
+    firstPreview: string;
+    ext: "mp4" | "webm";
+    baseMime: "video/mp4" | "video/webm";
+    fellBackFromMp4: boolean;
+  }> => {
     const stream = canvas.captureStream(fps);
     let audioCtx: AudioContext | null = null;
     if (!muteAudio && !reverseVideo) {
       try {
         audioCtx = new AudioContext();
+        await audioCtx.resume().catch(() => {});
         const source = audioCtx.createMediaElementSource(video);
         const gainNode = audioCtx.createGain();
         gainNode.gain.setValueAtTime(Math.max(0, volumePct / 100), 0);
@@ -495,108 +751,149 @@ export default function VideoEditorView({
       }
     }
 
+    const { recorder, baseMime, ext, fellBackFromMp4 } =
+      createSafeMediaRecorder(stream, desiredContainer, 3_800_000);
+
     const chunks: BlobPart[] = [];
-    const recorder = new MediaRecorder(stream, {
-      mimeType: selectedMime,
-      videoBitsPerSecond: 3_800_000,
-    });
     recorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) chunks.push(e.data);
     };
-    const finished = new Promise<Blob>((resolve) => {
+    const finished = new Promise<Blob>((resolve, reject) => {
+      recorder.onerror = () =>
+        reject(new Error("Video encoding error during MediaRecorder export."));
       recorder.onstop = () => {
-        resolve(
-          new Blob(chunks, {
-            type: exportFormat === "mp4" ? "video/mp4" : "video/webm",
-          })
-        );
+        const out = new Blob(chunks, { type: baseMime });
+        if (out.size === 0) {
+          reject(
+            new Error(
+              "Encoded video was empty. Try switching Export Container Format to WebM or GIF."
+            )
+          );
+          return;
+        }
+        resolve(out);
       };
     });
 
     let firstPreview = "";
-    recorder.start(100);
+    recorder.start(200);
 
-    if (reverseVideo) {
-      // Frame-by-frame reverse encoding
-      video.muted = true;
-      const seg = segments[0];
-      const totalDur = Math.max(0.2, (seg.end - seg.start) / playbackSpeed);
-      const stepFps = Math.min(24, fps);
-      const totalFrames = Math.min(240, Math.max(6, Math.floor(totalDur * stepFps)));
-
-      for (let i = 0; i < totalFrames; i++) {
-        const targetTime =
-          seg.end - (i / Math.max(1, totalFrames - 1)) * (seg.end - seg.start);
-        setProgressText(
-          `REVERSING VIDEO FRAME ${i + 1} / ${totalFrames}...`
+    try {
+      if (reverseVideo) {
+        // Frame-by-frame reverse encoding across all kept segments in reverse order
+        video.muted = true;
+        const validSegs = segments.filter((s) => s.end - s.start > 0.05);
+        const totalRawDur = validSegs.reduce(
+          (acc, s) => acc + (s.end - s.start),
+          0
         );
-        setProgress(Math.round(((i + 1) / totalFrames) * 92));
+        const totalPlayDur = Math.max(0.2, totalRawDur / playbackSpeed);
+        const stepFps = Math.min(24, fps);
+        const totalFrames = Math.min(
+          240,
+          Math.max(6, Math.floor(totalPlayDur * stepFps))
+        );
 
-        await new Promise<void>((resolve) => {
-          const onSeeked = () => {
-            video.removeEventListener("seeked", onSeeked);
-            resolve();
-          };
-          video.addEventListener("seeked", onSeeked);
-          video.currentTime = Math.max(0, targetTime);
-        });
+        const mapPosToTime = (pos: number): number => {
+          let rem = pos;
+          for (const s of validSegs) {
+            const len = s.end - s.start;
+            if (rem <= len) return s.start + rem;
+            rem -= len;
+          }
+          const last = validSegs[validSegs.length - 1];
+          return last ? last.end : 0;
+        };
 
-        drawEditedFrame(ctx, video, outW, outH);
-        if (!firstPreview) {
-          firstPreview = canvas.toDataURL("image/jpeg", 0.85);
+        for (let i = 0; i < totalFrames; i++) {
+          const revPos =
+            totalRawDur * (1 - i / Math.max(1, totalFrames - 1));
+          const targetTime = Math.max(0, mapPosToTime(revPos));
+          setProgressText(
+            `REVERSING VIDEO FRAME ${i + 1} / ${totalFrames}...`
+          );
+          setProgress(Math.round(((i + 1) / totalFrames) * 92));
+
+          await seekVideoSafely(video, targetTime, 1500);
+          drawEditedFrame(ctx, video, outW, outH);
+          if (!firstPreview) {
+            firstPreview = canvas.toDataURL("image/jpeg", 0.85);
+          }
+          await new Promise((r) => setTimeout(r, Math.round(1000 / stepFps)));
         }
-        await new Promise((r) => setTimeout(r, Math.round(1000 / stepFps)));
-      }
-    } else {
-      // Forward playback across 1 or more stitched segments
-      for (let sIdx = 0; sIdx < segments.length; sIdx++) {
-        const seg = segments[sIdx];
-        if (seg.end - seg.start < 0.08) continue;
+      } else {
+        // Forward playback across 1 or more stitched segments
+        for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+          const seg = segments[sIdx];
+          if (seg.end - seg.start < 0.06) continue;
 
-        video.muted = muteAudio;
-        video.playbackRate = playbackSpeed;
-        video.currentTime = seg.start;
+          video.muted = muteAudio;
+          video.playbackRate = playbackSpeed;
+          await seekVideoSafely(video, seg.start, 1800);
 
-        await new Promise<void>((resolve) => {
-          const onSeeked = () => {
-            video.removeEventListener("seeked", onSeeked);
-            resolve();
-          };
-          video.addEventListener("seeked", onSeeked);
-        });
+          drawEditedFrame(ctx, video, outW, outH);
+          if (!firstPreview) {
+            firstPreview = canvas.toDataURL("image/jpeg", 0.85);
+          }
 
-        drawEditedFrame(ctx, video, outW, outH);
-        if (!firstPreview) {
-          firstPreview = canvas.toDataURL("image/jpeg", 0.85);
-        }
+          await video.play().catch(() => {
+            video.muted = true;
+            return video.play();
+          });
 
-        await video.play();
-        await new Promise<void>((resolve) => {
-          const renderLoop = () => {
-            if (video.paused || video.ended || video.currentTime >= seg.end) {
+          await new Promise<void>((resolve) => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              video.removeEventListener("ended", finish);
               video.pause();
               resolve();
-              return;
-            }
-            drawEditedFrame(ctx, video, outW, outH);
-            const segPct =
-              (video.currentTime - seg.start) / Math.max(0.1, seg.end - seg.start);
-            const overallPct = Math.min(
-              95,
-              Math.round(((sIdx + segPct) / segments.length) * 90 + 5)
-            );
-            setProgress(overallPct);
+            };
+            video.addEventListener("ended", finish);
+
+            const renderLoop = () => {
+              if (done) return;
+              if (
+                video.paused ||
+                video.ended ||
+                video.currentTime >= seg.end - 0.015
+              ) {
+                finish();
+                return;
+              }
+              drawEditedFrame(ctx, video, outW, outH);
+              const segPct =
+                (video.currentTime - seg.start) /
+                Math.max(0.1, seg.end - seg.start);
+              const overallPct = Math.min(
+                95,
+                Math.round(((sIdx + segPct) / segments.length) * 90 + 5)
+              );
+              setProgress(overallPct);
+              requestAnimationFrame(renderLoop);
+            };
             requestAnimationFrame(renderLoop);
-          };
-          requestAnimationFrame(renderLoop);
-        });
+          });
+        }
       }
+    } finally {
+      if (recorder.state === "recording") {
+        try {
+          recorder.requestData();
+        } catch {
+          // Ignore requestData errors
+        }
+      }
+      if (recorder.state !== "inactive") {
+        recorder.stop();
+      }
+      stream.getTracks().forEach((t) => t.stop());
     }
 
-    if (recorder.state !== "inactive") recorder.stop();
     const outBlob = await finished;
     if (audioCtx) await audioCtx.close().catch(() => {});
-    return { blob: outBlob, firstPreview };
+    return { blob: outBlob, firstPreview, ext, baseMime, fellBackFromMp4 };
   };
 
   const handleRenderVideo = async () => {
@@ -615,15 +912,15 @@ export default function VideoEditorView({
       const probeVideo = document.createElement("video");
       probeVideo.src = tempUrl;
       probeVideo.playsInline = true;
+      probeVideo.preload = "auto";
       probeVideo.crossOrigin = "anonymous";
 
-      await new Promise<void>((resolve, reject) => {
-        probeVideo.onloadedmetadata = () => resolve();
-        probeVideo.onerror = () =>
-          reject(new Error("Could not load video for rendering."));
-      });
+      await waitForVideoReady(probeVideo, 15000);
 
-      const vidDur = probeVideo.duration || duration || 10;
+      const vidDur =
+        Number.isFinite(probeVideo.duration) && probeVideo.duration > 0
+          ? probeVideo.duration
+          : duration || 10;
       const start = Math.max(0, trimStart);
       const end = Math.min(vidDur, Math.max(start + 0.2, trimEnd));
 
@@ -662,39 +959,33 @@ export default function VideoEditorView({
         file.name.replace(/\.[^/.]+$/, "") || "video"
       );
 
-      const candidates =
-        exportFormat === "mp4"
-          ? [
-              "video/mp4;codecs=avc1",
-              "video/mp4",
-              "video/webm;codecs=vp9",
-              "video/webm",
-            ]
-          : [
-              "video/webm;codecs=vp9,opus",
-              "video/webm;codecs=vp8,opus",
-              "video/webm",
-            ];
-      let selectedMime = "video/webm";
-      for (const c of candidates) {
-        if (
-          typeof MediaRecorder !== "undefined" &&
-          MediaRecorder.isTypeSupported(c)
-        ) {
-          selectedMime = c;
-          break;
-        }
+      // Compute active kept segments (honoring Premiere Pro razor cuts + deletions)
+      const rangeStart = timelineMode === "trim_keep" ? start : 0;
+      const rangeEnd = timelineMode === "trim_keep" ? end : vidDur;
+      const hasRazorCuts = cutPoints.length > 0;
+      const razorKeptSegments = hasRazorCuts
+        ? getKeptSegments(rangeStart, rangeEnd, cutPoints, deletedClips)
+        : [];
+
+      if (hasRazorCuts && razorKeptSegments.length === 0) {
+        throw new Error(
+          "All timeline clips are marked as cut out. Restore at least one clip before exporting."
+        );
       }
+
+      const desiredContainer: "mp4" | "webm" =
+        exportFormat === "mp4" ? "mp4" : "webm";
 
       if (timelineMode === "split_clips") {
         // Split video into multiple independent clips -> export with Direct No-ZIP + ZIP
         const zip = new JSZip();
         const bulkItems: BulkOutputItem[] = [];
         const previews: string[] = [];
-        const ext = exportFormat === "mp4" ? "mp4" : "webm";
 
         const clipRanges: { start: number; end: number }[] = [];
-        if (splitPartsCount === 2 && end > 0.2 && end < vidDur - 0.2) {
+        if (hasRazorCuts) {
+          clipRanges.push(...razorKeptSegments);
+        } else if (splitPartsCount === 2 && end > 0.2 && end < vidDur - 0.2) {
           clipRanges.push({ start: 0, end });
           clipRanges.push({ start: end, end: vidDur });
         } else {
@@ -707,6 +998,7 @@ export default function VideoEditorView({
           }
         }
 
+        let fellBackNotice = false;
         for (let i = 0; i < clipRanges.length; i++) {
           setProgressText(
             `SPLITTING VIDEO PART ${i + 1} OF ${clipRanges.length}...`
@@ -714,20 +1006,21 @@ export default function VideoEditorView({
           const partVideo = document.createElement("video");
           partVideo.src = tempUrl;
           partVideo.playsInline = true;
+          partVideo.preload = "auto";
           partVideo.crossOrigin = "anonymous";
-          await new Promise<void>((res) => {
-            partVideo.onloadedmetadata = () => res();
-          });
+          await waitForVideoReady(partVideo, 15000);
 
-          const { blob, firstPreview } = await renderVideoSegmentList(
-            partVideo,
-            canvas,
-            ctx,
-            outW,
-            outH,
-            [clipRanges[i]],
-            selectedMime
-          );
+          const { blob, firstPreview, ext, baseMime, fellBackFromMp4 } =
+            await renderVideoSegmentList(
+              partVideo,
+              canvas,
+              ctx,
+              outW,
+              outH,
+              [clipRanges[i]],
+              desiredContainer
+            );
+          if (fellBackFromMp4) fellBackNotice = true;
           if (firstPreview) previews.push(firstPreview);
           const partName = `${baseName}_part_${i + 1}.${ext}`;
           zip.file(partName, blob);
@@ -735,7 +1028,7 @@ export default function VideoEditorView({
             blob,
             filename: partName,
             size: blob.size,
-            format: blob.type,
+            format: baseMime,
             originalName: `${file.name} (Part ${i + 1})`,
             originalSize: Math.round(file.size / clipRanges.length),
           });
@@ -750,12 +1043,28 @@ export default function VideoEditorView({
           originalName: file.name,
           originalSize: file.size,
           previewPages: previews,
-          statusNote: `Split into ${bulkItems.length} Video Clips • Direct No-ZIP & ZIP Ready`,
+          statusNote: `Split into ${bulkItems.length} Video Clips • Direct No-ZIP & ZIP Ready${
+            fellBackNotice ? " (WebM container)" : ""
+          }`,
           bulkItems,
         });
       } else if (exportFormat === "gif") {
+        const gifSegments = hasRazorCuts
+          ? razorKeptSegments
+          : timelineMode === "cut_out_middle"
+          ? [
+              { start: 0, end: start },
+              { start: end, end: vidDur },
+            ].filter((s) => s.end - s.start > 0.1)
+          : [{ start, end }];
+        const activeSegs =
+          gifSegments.length > 0 ? gifSegments : [{ start: 0, end: vidDur }];
+        const totalRawDur = activeSegs.reduce(
+          (acc, s) => acc + (s.end - s.start),
+          0
+        );
         const gifFps = 12;
-        const clipDuration = (end - start) / playbackSpeed;
+        const clipDuration = totalRawDur / playbackSpeed;
         const totalFrames = Math.min(
           90,
           Math.max(4, Math.floor(clipDuration * gifFps))
@@ -763,23 +1072,26 @@ export default function VideoEditorView({
         const frames: ImageData[] = [];
         let firstPreview = "";
 
+        const mapPosToTime = (pos: number): number => {
+          let rem = pos;
+          for (const s of activeSegs) {
+            const len = s.end - s.start;
+            if (rem <= len) return s.start + rem;
+            rem -= len;
+          }
+          return activeSegs[activeSegs.length - 1].end;
+        };
+
         for (let i = 0; i < totalFrames; i++) {
           const ratio = i / Math.max(1, totalFrames - 1);
-          const targetTime = reverseVideo
-            ? end - ratio * (end - start)
-            : start + ratio * (end - start);
+          const pos = reverseVideo
+            ? totalRawDur * (1 - ratio)
+            : totalRawDur * ratio;
+          const targetTime = Math.max(0, mapPosToTime(pos));
           setProgressText(`ENCODING GIF FRAME ${i + 1}/${totalFrames}...`);
           setProgress(Math.round(((i + 1) / totalFrames) * 85));
 
-          await new Promise<void>((resolve) => {
-            const onSeeked = () => {
-              probeVideo.removeEventListener("seeked", onSeeked);
-              resolve();
-            };
-            probeVideo.addEventListener("seeked", onSeeked);
-            probeVideo.currentTime = targetTime;
-          });
-
+          await seekVideoSafely(probeVideo, targetTime, 1500);
           drawEditedFrame(ctx, probeVideo, outW, outH);
           if (i === 0) {
             firstPreview = canvas.toDataURL("image/jpeg", 0.85);
@@ -807,35 +1119,43 @@ export default function VideoEditorView({
         setProgressText(
           repairMode
             ? "REPAIRING & REMUXING VIDEO STREAM..."
+            : hasRazorCuts
+            ? `STITCHING ${razorKeptSegments.length} KEPT TIMELINE CLIPS...`
             : timelineMode === "cut_out_middle"
             ? "CUTTING OUT SEGMENT & STITCHING VIDEO..."
             : "RENDERING EDITED VIDEO STREAM..."
         );
 
-        const segments =
-          timelineMode === "cut_out_middle"
-            ? [
-                { start: 0, end: start },
-                { start: end, end: vidDur },
-              ].filter((s) => s.end - s.start > 0.1)
-            : [{ start, end }];
+        const segments = hasRazorCuts
+          ? razorKeptSegments
+          : timelineMode === "cut_out_middle"
+          ? [
+              { start: 0, end: start },
+              { start: end, end: vidDur },
+            ].filter((s) => s.end - s.start > 0.1)
+          : [{ start, end }];
 
-        const { blob: outBlob, firstPreview } = await renderVideoSegmentList(
+        const {
+          blob: outBlob,
+          firstPreview,
+          ext,
+          baseMime,
+          fellBackFromMp4,
+        } = await renderVideoSegmentList(
           probeVideo,
           canvas,
           ctx,
           outW,
           outH,
           segments.length > 0 ? segments : [{ start: 0, end: vidDur }],
-          selectedMime
+          desiredContainer
         );
 
-        const ext = exportFormat === "mp4" ? "mp4" : "webm";
         await saveFile("video_editor", {
           blob: outBlob,
           filename: `${baseName}_${repairMode ? "repaired" : "edited"}.${ext}`,
           size: outBlob.size,
-          format: outBlob.type,
+          format: baseMime,
           originalName: file.name,
           originalSize: file.size,
           previewPages: firstPreview ? [firstPreview] : undefined,
@@ -843,7 +1163,11 @@ export default function VideoEditorView({
             repairMode ? "Repaired" : "Edited"
           } ${ext.toUpperCase()} (${outW}×${outH} • ${fps} FPS • ${playbackSpeed}x${
             reverseVideo ? " • Reversed" : ""
-          })`,
+          }${hasRazorCuts ? ` • ${segments.length} Stitched Clips` : ""})${
+            fellBackFromMp4
+              ? " • Saved as WebM (browser MP4 encoder unavailable)"
+              : ""
+          }`,
         });
       }
 
@@ -929,6 +1253,16 @@ export default function VideoEditorView({
           role="button"
           tabIndex={0}
           onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const f = e.dataTransfer.files?.[0];
+            if (f) handleFileSelected(f);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
@@ -958,7 +1292,41 @@ export default function VideoEditorView({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="space-y-6">
+          {/* Full-Width Premiere Pro Multi-Track Video Timeline */}
+          <VideoStudioTimeline
+            duration={duration}
+            currentTime={currentTime}
+            trimStart={trimStart}
+            trimEnd={trimEnd}
+            timelineMode={timelineMode}
+            splitPartsCount={splitPartsCount}
+            cutPoints={cutPoints}
+            deletedClips={deletedClips}
+            activeTool={activeTimelineTool}
+            thumbnails={thumbnails}
+            isLoadingThumbs={isLoadingThumbs}
+            muteAudio={muteAudio}
+            volumePct={volumePct}
+            overlayText={overlayText}
+            watermarkLabel={
+              watermarkText.trim() ||
+              (watermarkLogoFile ? watermarkLogoFile.name : "")
+            }
+            playbackSpeed={playbackSpeed}
+            reverseVideo={reverseVideo}
+            onSelectTool={setActiveTimelineTool}
+            onAddCut={handleAddRazorCut}
+            onRemoveCut={handleRemoveRazorCut}
+            onClearCuts={handleClearRazorCuts}
+            onToggleDeleteClip={handleToggleDeleteClip}
+            onSeek={handleSeek}
+            onChangeTrimStart={(t) => setTrimStart(t)}
+            onChangeTrimEnd={(t) => setTrimEnd(t)}
+            onToggleMute={() => setMuteAudio((m) => !m)}
+          />
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Column: Live Studio Video Monitor & Timeline Operations */}
           <div className="lg:col-span-7 space-y-5">
             <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-4">
@@ -989,6 +1357,8 @@ export default function VideoEditorView({
                       if (videoUrl) URL.revokeObjectURL(videoUrl);
                       setFile(null);
                       setVideoUrl("");
+                      setCutPoints([]);
+                      setDeletedClips({});
                     }}
                     className="px-2.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 rounded-lg font-mono text-xs font-bold uppercase flex items-center gap-1 cursor-pointer"
                   >
@@ -1004,14 +1374,21 @@ export default function VideoEditorView({
                   ref={videoRef}
                   src={videoUrl}
                   playsInline
+                  preload="auto"
                   onLoadedMetadata={handleLoadedMetadata}
                   onTimeUpdate={handleTimeUpdate}
                   onEnded={() => setIsPlaying(false)}
+                  onError={() =>
+                    showToast(
+                      "This video codec cannot be played directly in your browser. Try converting it to MP4 (H.264) or WebM.",
+                      "error"
+                    )
+                  }
                   style={{
                     filter: cssFilterString,
-                    transform: `rotate(${rotation}deg) scaleX(${
-                      flipH ? -1 : 1
-                    }) scaleY(${flipV ? -1 : 1})`,
+                    transform: `rotate(${rotation}deg) scale(${
+                      cropZoomPct / 100
+                    }) scaleX(${flipH ? -1 : 1}) scaleY(${flipV ? -1 : 1})`,
                   }}
                   className="max-w-full max-h-[340px] w-auto h-auto transition-transform duration-150"
                 />
@@ -1028,6 +1405,24 @@ export default function VideoEditorView({
                   >
                     {overlayText}
                   </div>
+                )}
+                {watermarkLogoPreviewUrl && (
+                  <img
+                    src={watermarkLogoPreviewUrl}
+                    alt="Watermark Logo Preview"
+                    style={{ opacity: watermarkOpacity / 100 }}
+                    className={`pointer-events-none absolute max-w-[84px] max-h-[56px] object-contain ${
+                      watermarkCorner === "bottom-right"
+                        ? "bottom-2 right-2"
+                        : watermarkCorner === "bottom-left"
+                        ? "bottom-2 left-2"
+                        : watermarkCorner === "top-right"
+                        ? "top-2 right-2"
+                        : watermarkCorner === "top-left"
+                        ? "top-2 left-2"
+                        : "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+                    }`}
+                  />
                 )}
                 {watermarkText.trim() && (
                   <div
@@ -1059,8 +1454,7 @@ export default function VideoEditorView({
                   value={currentTime}
                   onChange={(e) => {
                     const t = Number(e.target.value);
-                    setCurrentTime(t);
-                    if (videoRef.current) videoRef.current.currentTime = t;
+                    handleSeek(t);
                   }}
                   className="w-full accent-rose-400 cursor-pointer"
                 />
@@ -1712,7 +2106,21 @@ export default function VideoEditorView({
                   {isProcessing
                     ? `RENDERING (${progress}%)...`
                     : timelineMode === "split_clips"
-                    ? `SPLIT VIDEO INTO ${splitPartsCount} CLIPS`
+                    ? `SPLIT VIDEO INTO ${
+                        cutPoints.length > 0
+                          ? getKeptSegments(0, duration, cutPoints, deletedClips)
+                              .length
+                          : splitPartsCount
+                      } CLIPS`
+                    : cutPoints.length > 0
+                    ? `EXPORT ${
+                        getKeptSegments(
+                          timelineMode === "trim_keep" ? trimStart : 0,
+                          timelineMode === "trim_keep" ? trimEnd : duration,
+                          cutPoints,
+                          deletedClips
+                        ).length
+                      } STITCHED CLIPS`
                     : timelineMode === "cut_out_middle"
                     ? "CUT OUT PART & EXPORT VIDEO"
                     : repairMode
@@ -1721,6 +2129,7 @@ export default function VideoEditorView({
                 </span>
               </button>
             </div>
+          </div>
           </div>
         </div>
       )}

@@ -5,7 +5,6 @@
 
 import React, { useRef, useState, useEffect, useCallback } from "react";
 import {
-  Layers,
   RotateCw,
   RotateCcw,
   ArrowLeft,
@@ -14,7 +13,6 @@ import {
   Copy,
   Trash2,
   Zap,
-  UploadCloud,
   FileText,
   GripVertical,
 } from "lucide-react";
@@ -52,9 +50,9 @@ export default function OrganizePdfView({
   const [file, setFile] = useState<File | null>(null);
   const [sourcePageCount, setSourcePageCount] = useState<number>(0);
   const [pageItems, setPageItems] = useState<OrganizedPageItem[]>([]);
-  const [isLoadingPages, setIsLoadingPages] = useState<boolean>(false);
+  const [, setIsLoadingPages] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);

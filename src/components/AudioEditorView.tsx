@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   Scissors,
   Sliders,
@@ -14,6 +14,9 @@ import {
   Square,
   RefreshCw,
   Music,
+  MousePointer2,
+  Trash2,
+  X,
 } from "lucide-react";
 import { saveFile } from "../utils/db";
 import { formatBytes } from "../utils/imageProcessor";
@@ -28,6 +31,11 @@ import {
   encodeCompressedAudioStream,
   formatAudioDuration,
 } from "./AudioConverterView";
+import {
+  addCutPoint,
+  buildTimelineClips,
+  getKeptSegments,
+} from "../utils/timelineClips";
 
 interface AudioEditorViewProps {
   onSuccess: () => void;
@@ -42,8 +50,7 @@ interface AudioEditorViewProps {
  */
 async function renderEditedAudioBuffer(
   sourceBuffer: AudioBuffer,
-  trimStart: number,
-  trimEnd: number,
+  keptSegments: { start: number; end: number }[],
   playbackRate: number,
   pitchSemitones: number,
   gainPct: number,
@@ -57,36 +64,47 @@ async function renderEditedAudioBuffer(
   reverseAudio: boolean,
   normalizePeak: boolean
 ): Promise<AudioBuffer> {
-  const startSec = Math.max(0, Math.min(trimStart, sourceBuffer.duration - 0.05));
-  const endSec = Math.max(
-    startSec + 0.05,
-    Math.min(trimEnd, sourceBuffer.duration)
-  );
-  const rawClipDuration = endSec - startSec;
+  const sampleRate = sourceBuffer.sampleRate;
+  const numChannels = sourceBuffer.numberOfChannels;
+
+  const sampleRanges = keptSegments
+    .map((seg) => {
+      const s = Math.max(0, Math.min(seg.start, sourceBuffer.duration - 0.02));
+      const e = Math.max(s + 0.02, Math.min(seg.end, sourceBuffer.duration));
+      const startSample = Math.floor(s * sampleRate);
+      const endSample = Math.min(sourceBuffer.length, Math.ceil(e * sampleRate));
+      return { startSample, endSample, len: Math.max(0, endSample - startSample) };
+    })
+    .filter((r) => r.len > 0);
+
+  if (sampleRanges.length === 0) {
+    throw new Error(
+      "All audio clips are cut out. Restore at least one clip before playing or exporting."
+    );
+  }
+
+  const totalSliceLen = sampleRanges.reduce((acc, r) => acc + r.len, 0);
+  const rawClipDuration = totalSliceLen / sampleRate;
   const speed = Math.max(0.5, Math.min(2.5, playbackRate));
   const pitchFactor = Math.pow(2, pitchSemitones / 12);
   const effectiveRate = speed * pitchFactor;
-  const outDuration = rawClipDuration / effectiveRate;
+  const outDuration = Math.max(0.05, rawClipDuration / effectiveRate);
 
-  const sampleRate = sourceBuffer.sampleRate;
-  const numChannels = sourceBuffer.numberOfChannels;
-  const startSample = Math.floor(startSec * sampleRate);
-  const endSample = Math.min(sourceBuffer.length, Math.ceil(endSec * sampleRate));
-  const sliceLen = Math.max(1, endSample - startSample);
+  const slicedCtx = new OfflineAudioContext(numChannels, totalSliceLen, sampleRate);
+  const workingBuf = slicedCtx.createBuffer(numChannels, totalSliceLen, sampleRate);
 
-  const slicedCtx = new OfflineAudioContext(numChannels, sliceLen, sampleRate);
-  const workingBuf = slicedCtx.createBuffer(numChannels, sliceLen, sampleRate);
   for (let ch = 0; ch < numChannels; ch++) {
     const srcData = sourceBuffer.getChannelData(ch);
     const dstData = workingBuf.getChannelData(ch);
+    let writeOffset = 0;
+    for (const r of sampleRanges) {
+      for (let i = 0; i < r.len; i++) {
+        dstData[writeOffset + i] = srcData[r.startSample + i];
+      }
+      writeOffset += r.len;
+    }
     if (reverseAudio) {
-      for (let i = 0; i < sliceLen; i++) {
-        dstData[i] = srcData[endSample - 1 - i];
-      }
-    } else {
-      for (let i = 0; i < sliceLen; i++) {
-        dstData[i] = srcData[startSample + i];
-      }
+      dstData.reverse();
     }
   }
 
@@ -222,20 +240,40 @@ export default function AudioEditorView({
   const [normalizePeak, setNormalizePeak] = useState<boolean>(false);
   const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>("wav_16");
 
+  // Premiere Pro Razor / Scissors Timeline State
+  const [cutPoints, setCutPoints] = useState<number[]>([]);
+  const [deletedClips, setDeletedClips] = useState<Record<string, boolean>>({});
+  const [activeTool, setActiveTool] = useState<"select" | "razor">("select");
+  const [playheadSec, setPlayheadSec] = useState<number>(0);
+  const [hoverTimeSec, setHoverTimeSec] = useState<number | null>(null);
+  const waveformWrapRef = useRef<HTMLDivElement>(null);
+
   // Apply preset defaults when navigated from a specific tool card
   useEffect(() => {
     if (!initialPreset) return;
-    if (initialPreset === "volume_booster") {
+    if (initialPreset === "volume_booster" || initialPreset === "volume") {
       setGainPct(200);
-    } else if (initialPreset === "bass_booster") {
+    } else if (initialPreset === "bass_booster" || initialPreset === "bass") {
       setBassDb(9);
       setLowMidDb(3);
-    } else if (initialPreset === "reverse_audio") {
+    } else if (initialPreset === "equalizer" || initialPreset === "eq") {
+      setBassDb(4);
+      setMidDb(2);
+      setTrebleDb(4);
+    } else if (
+      initialPreset === "reverse_audio" ||
+      initialPreset === "reverse"
+    ) {
       setReverseAudio(true);
-    } else if (initialPreset === "speed_changer") {
+    } else if (
+      initialPreset === "speed_changer" ||
+      initialPreset === "speed"
+    ) {
       setPlaybackRate(1.25);
-    } else if (initialPreset === "change_pitch") {
+    } else if (initialPreset === "change_pitch" || initialPreset === "pitch") {
       setPitchSemitones(2);
+    } else if (initialPreset === "trim" || initialPreset === "cut") {
+      setActiveTool("razor");
     }
   }, [initialPreset]);
 
@@ -285,6 +323,9 @@ export default function AudioEditorView({
           setAudioBuffer(decoded);
           setTrimStart(0);
           setTrimEnd(Number(decoded.duration.toFixed(2)));
+          setCutPoints([]);
+          setDeletedClips({});
+          setPlayheadSec(0);
         } finally {
           await ctx.close().catch(() => {});
         }
@@ -316,7 +357,62 @@ export default function AudioEditorView({
     });
   }, [registerDropHandler, loadAudioFile]);
 
-  // Draw interactive waveform
+  const totalDuration = audioBuffer?.duration || 0.1;
+
+  const audioClips = useMemo(() => {
+    if (!audioBuffer || cutPoints.length === 0) return [];
+    return buildTimelineClips(trimStart, trimEnd, cutPoints, deletedClips);
+  }, [audioBuffer, trimStart, trimEnd, cutPoints, deletedClips]);
+
+  const activeKeptSegments = useMemo(() => {
+    if (!audioBuffer) return [];
+    if (cutPoints.length === 0) {
+      return [{ start: trimStart, end: trimEnd }];
+    }
+    return getKeptSegments(trimStart, trimEnd, cutPoints, deletedClips);
+  }, [audioBuffer, trimStart, trimEnd, cutPoints, deletedClips]);
+
+  const handleAddAudioCut = useCallback(
+    (timeSec: number) => {
+      if (!audioBuffer) return;
+      const updated = addCutPoint(cutPoints, timeSec, trimStart, trimEnd);
+      if (!updated) {
+        showToast(
+          "Click inside the active trim range (away from edges or existing cuts) to add a razor cut.",
+          "info"
+        );
+        return;
+      }
+      setCutPoints(updated);
+      setDeletedClips({});
+      setPlayheadSec(timeSec);
+      showToast(
+        `Added audio cut at ${formatAudioDuration(timeSec)} (${updated.length + 1} clips)`,
+        "success"
+      );
+    },
+    [audioBuffer, cutPoints, trimStart, trimEnd, showToast]
+  );
+
+  const handleRemoveAudioCut = useCallback((cutTime: number) => {
+    setCutPoints((prev) => prev.filter((c) => Math.abs(c - cutTime) > 0.01));
+    setDeletedClips({});
+  }, []);
+
+  const handleToggleDeleteAudioClip = useCallback((clipKey: string) => {
+    setDeletedClips((prev) => ({ ...prev, [clipKey]: !prev[clipKey] }));
+  }, []);
+
+  const pointerXToAudioTime = (clientX: number): number => {
+    const el = waveformWrapRef.current;
+    if (!el || !audioBuffer) return 0;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return Number((ratio * audioBuffer.duration).toFixed(2));
+  };
+
+  // Draw interactive waveform with deleted razor clips visually dimmed
   useEffect(() => {
     const canvas = waveformCanvasRef.current;
     if (!canvas || !audioBuffer) return;
@@ -334,8 +430,9 @@ export default function AudioEditorView({
     const step = Math.max(1, Math.floor(totalSamples / w));
     const amp = h / 2;
 
-    const startRatio = trimStart / Math.max(0.01, audioBuffer.duration);
-    const endRatio = trimEnd / Math.max(0.01, audioBuffer.duration);
+    const dur = Math.max(0.01, audioBuffer.duration);
+    const startRatio = trimStart / dur;
+    const endRatio = trimEnd / dur;
 
     for (let x = 0; x < w; x++) {
       const sampleX = reverseAudio ? w - 1 - x : x;
@@ -348,8 +445,18 @@ export default function AudioEditorView({
         if (datum > max) max = datum;
       }
       const posRatio = x / w;
+      const posSec = posRatio * dur;
       const inTrim = posRatio >= startRatio && posRatio <= endRatio;
-      ctx.fillStyle = inTrim ? "#a855f7" : "#3f3f46";
+      const inDeletedClip =
+        audioClips.length > 1 &&
+        audioClips.some(
+          (c) => c.deleted && posSec >= c.start && posSec <= c.end
+        );
+      ctx.fillStyle = inDeletedClip
+        ? "#7f1d1d"
+        : inTrim
+        ? "#a855f7"
+        : "#3f3f46";
       const visualScale = Math.min(2.2, gainPct / 100);
       const yTop = (1 + min * visualScale) * amp;
       const yBottom = (1 + max * visualScale) * amp;
@@ -372,13 +479,14 @@ export default function AudioEditorView({
     audioBuffer,
     trimStart,
     trimEnd,
+    audioClips,
     gainPct,
     reverseAudio,
     isPreviewPlaying,
     previewProgressRatio,
   ]);
 
-  const handleToggleLivePreview = async () => {
+  const handleToggleLivePreview = useCallback(async () => {
     if (isPreviewPlaying) {
       stopLivePreview();
       return;
@@ -388,8 +496,7 @@ export default function AudioEditorView({
     try {
       const edited = await renderEditedAudioBuffer(
         audioBuffer,
-        trimStart,
-        trimEnd,
+        activeKeptSegments,
         playbackRate,
         pitchSemitones,
         gainPct,
@@ -404,6 +511,7 @@ export default function AudioEditorView({
         normalizePeak
       );
       const ctx = new AudioContext();
+      await ctx.resume().catch(() => {});
       const src = ctx.createBufferSource();
       src.buffer = edited;
       src.connect(ctx.destination);
@@ -433,16 +541,65 @@ export default function AudioEditorView({
       setIsPreviewPlaying(true);
       src.start(0);
       previewRafRef.current = requestAnimationFrame(updatePlayhead);
-    } catch {
-      showToast("Failed to play preview.", "error");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to play preview.", "error");
     }
-  };
+  }, [
+    isPreviewPlaying,
+    stopLivePreview,
+    audioBuffer,
+    activeKeptSegments,
+    playbackRate,
+    pitchSemitones,
+    gainPct,
+    fadeInSec,
+    fadeOutSec,
+    bassDb,
+    lowMidDb,
+    midDb,
+    presenceDb,
+    trebleDb,
+    reverseAudio,
+    normalizePeak,
+    showToast,
+  ]);
+
+  // Premiere Pro keyboard shortcuts for audio timeline: [V] Select, [C] Razor, [Space] Preview
+  useEffect(() => {
+    if (!audioBuffer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "v" || e.key === "V") {
+        setActiveTool("select");
+      } else if (e.key === "c" || e.key === "C") {
+        setActiveTool("razor");
+      } else if (e.code === "Space") {
+        e.preventDefault();
+        void handleToggleLivePreview();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [audioBuffer, handleToggleLivePreview]);
 
   const handleResetEdits = () => {
     if (!audioBuffer) return;
     stopLivePreview();
     setTrimStart(0);
     setTrimEnd(Number(audioBuffer.duration.toFixed(2)));
+    setCutPoints([]);
+    setDeletedClips({});
+    setActiveTool("select");
+    setPlayheadSec(0);
     setPlaybackRate(1.0);
     setPitchSemitones(0);
     setGainPct(100);
@@ -466,8 +623,7 @@ export default function AudioEditorView({
     try {
       const rendered = await renderEditedAudioBuffer(
         audioBuffer,
-        trimStart,
-        trimEnd,
+        activeKeptSegments,
         playbackRate,
         pitchSemitones,
         gainPct,
@@ -564,6 +720,16 @@ export default function AudioEditorView({
           role="button"
           tabIndex={0}
           onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const f = e.dataTransfer.files?.[0];
+            if (f) loadAudioFile(f);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
@@ -664,12 +830,230 @@ export default function AudioEditorView({
                 </div>
               </div>
 
-              <canvas
-                ref={waveformCanvasRef}
-                width={640}
-                height={130}
-                className="w-full h-32 rounded-lg border border-zinc-800 bg-black block"
-              />
+              {/* Premiere Pro Style Razor / Scissors Audio Timeline Toolbar */}
+              <div className="bg-black border border-zinc-800 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div
+                    className="flex items-center bg-zinc-950 border border-zinc-700 rounded-lg p-0.5"
+                    role="group"
+                    aria-label="Audio Timeline Tools"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool("select")}
+                      title="Selection Tool (V) — Click waveform to position playhead or delete clips"
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase flex items-center gap-1 cursor-pointer transition-colors ${
+                        activeTool === "select"
+                          ? "bg-white text-black"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      <MousePointer2 className="w-3.5 h-3.5" />
+                      <span>SELECT [V]</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool("razor")}
+                      title="Razor Scissors Tool (C) — Click anywhere on the waveform to add a cut"
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase flex items-center gap-1 cursor-pointer transition-colors ${
+                        activeTool === "razor"
+                          ? "bg-amber-400 text-black shadow-[0_0_10px_rgba(251,191,36,0.45)]"
+                          : "text-zinc-300 hover:text-amber-300"
+                      }`}
+                    >
+                      <Scissors className="w-3.5 h-3.5" />
+                      <span>RAZOR CUT [C]</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAddAudioCut(playheadSec)}
+                    title="Slice audio at current playhead position"
+                    className="px-2.5 py-1 bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 hover:border-amber-400/60 rounded-lg text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Scissors className="w-3 h-3" />
+                    <span>CUT AT {formatAudioDuration(playheadSec)}</span>
+                  </button>
+
+                  {cutPoints.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCutPoints([]);
+                        setDeletedClips({});
+                      }}
+                      className="px-2 py-1 bg-zinc-950 hover:bg-red-950/60 border border-zinc-700 hover:border-red-500/60 rounded-lg text-[11px] font-mono font-bold text-zinc-300 hover:text-red-300 flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>CLEAR CUTS ({cutPoints.length})</span>
+                    </button>
+                  )}
+                </div>
+
+                <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
+                  {audioClips.length > 1 ? (
+                    <>
+                      <strong className="text-emerald-400">
+                        {activeKeptSegments.length}/{audioClips.length} CLIPS KEPT
+                      </strong>
+                    </>
+                  ) : (
+                    <span>[C] CLICK WAVEFORM TO SLICE</span>
+                  )}
+                </span>
+              </div>
+
+              {activeTool === "razor" && (
+                <div className="px-3 py-1.5 bg-amber-400/15 border border-amber-400/40 rounded-lg flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-amber-200">
+                  <span className="flex items-center gap-1.5 font-bold">
+                    <Scissors className="w-3.5 h-3.5 text-amber-400" />
+                    RAZOR ACTIVE — Click anywhere on the waveform below to add a cut.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool("select")}
+                    className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-black/70 border border-amber-400/50 text-amber-300 hover:bg-amber-400 hover:text-black cursor-pointer"
+                  >
+                    DONE
+                  </button>
+                </div>
+              )}
+
+              {/* Interactive Premiere Pro Waveform Timeline */}
+              <div
+                ref={waveformWrapRef}
+                onPointerMove={(e) => {
+                  setHoverTimeSec(pointerXToAudioTime(e.clientX));
+                }}
+                onPointerLeave={() => setHoverTimeSec(null)}
+                onPointerDown={(e) => {
+                  const t = pointerXToAudioTime(e.clientX);
+                  if (activeTool === "razor") {
+                    e.preventDefault();
+                    handleAddAudioCut(t);
+                  } else {
+                    setPlayheadSec(t);
+                  }
+                }}
+                className={`relative rounded-lg border border-zinc-800 bg-black overflow-hidden select-none ${
+                  activeTool === "razor" ? "cursor-crosshair" : "cursor-pointer"
+                }`}
+              >
+                <canvas
+                  ref={waveformCanvasRef}
+                  width={640}
+                  height={130}
+                  className="w-full h-36 block"
+                />
+
+                {/* Razor Clip Regions with Delete / Restore Controls */}
+                {audioClips.length > 1 &&
+                  audioClips.map((clip) => {
+                    const leftPct = (clip.start / totalDuration) * 100;
+                    const widthPct = Math.max(
+                      1.2,
+                      ((clip.end - clip.start) / totalDuration) * 100
+                    );
+                    return (
+                      <div
+                        key={clip.key}
+                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                        className={`absolute inset-y-0 border-y-2 transition-colors flex flex-col justify-between p-1 pointer-events-none ${
+                          clip.deleted
+                            ? "bg-red-950/65 border-red-500/80"
+                            : "bg-purple-500/5 border-purple-400/70"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className={`px-1 py-0.5 rounded text-[9px] font-mono font-bold uppercase truncate ${
+                              clip.deleted
+                                ? "bg-red-500 text-white line-through"
+                                : "bg-black/80 text-white"
+                            }`}
+                          >
+                            CLIP {clip.index + 1}
+                          </span>
+                          {activeTool === "select" && (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleDeleteAudioClip(clip.key);
+                              }}
+                              title={
+                                clip.deleted
+                                  ? "Restore clip"
+                                  : "Cut out / delete clip from audio"
+                              }
+                              className={`pointer-events-auto p-0.5 rounded border cursor-pointer shrink-0 ${
+                                clip.deleted
+                                  ? "bg-emerald-400 text-black border-emerald-300"
+                                  : "bg-black/85 text-zinc-200 border-zinc-600 hover:bg-red-500 hover:text-white hover:border-red-400"
+                              }`}
+                            >
+                              {clip.deleted ? (
+                                <RotateCcw className="w-2.5 h-2.5" />
+                              ) : (
+                                <Trash2 className="w-2.5 h-2.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        <span className="text-[9px] font-mono font-bold text-white/90 bg-black/75 px-1 rounded self-start tabular-nums">
+                          {clip.deleted
+                            ? "CUT OUT"
+                            : `${(clip.end - clip.start).toFixed(1)}s`}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                {/* Vertical Amber Cut Dividers (click X to rejoin clips) */}
+                {cutPoints.map((cutSec) => (
+                  <div
+                    key={cutSec}
+                    style={{ left: `${(cutSec / totalDuration) * 100}%` }}
+                    className="absolute top-0 bottom-0 z-20 pointer-events-none"
+                  >
+                    <div className="w-0.5 h-full bg-amber-400 -translate-x-1/2 shadow-[0_0_6px_rgba(251,191,36,0.9)]" />
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveAudioCut(cutSec);
+                      }}
+                      title={`Remove cut at ${formatAudioDuration(cutSec)} (rejoin)`}
+                      className="pointer-events-auto absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-amber-400 hover:bg-red-500 text-black hover:text-white border border-black flex items-center justify-center cursor-pointer shadow"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                ))}
+
+                {/* Hover Razor Blade Guide Line */}
+                {hoverTimeSec !== null && activeTool === "razor" && (
+                  <div
+                    style={{ left: `${(hoverTimeSec / totalDuration) * 100}%` }}
+                    className="absolute top-0 bottom-0 z-30 pointer-events-none"
+                  >
+                    <div className="w-0.5 h-full bg-amber-400 border-l border-dashed border-amber-200 -translate-x-1/2" />
+                    <div className="absolute top-1 left-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-black text-[9px] font-mono font-bold whitespace-nowrap shadow flex items-center gap-1">
+                      <Scissors className="w-2.5 h-2.5" />
+                      <span>{formatAudioDuration(hoverTimeSec)}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Playhead Position Line */}
+                <div
+                  style={{ left: `${(playheadSec / totalDuration) * 100}%` }}
+                  className="absolute top-0 bottom-0 w-0.5 bg-purple-300/90 -translate-x-1/2 z-10 pointer-events-none"
+                />
+              </div>
 
               {/* Trim Sliders */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-800">

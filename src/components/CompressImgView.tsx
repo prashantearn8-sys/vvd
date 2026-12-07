@@ -30,6 +30,7 @@ import { useFileDrop } from "../context/FileDropContext";
 import { logger } from "../utils/logger";
 import ModuleIconBadge from "./ModuleIconBadge";
 import BulkImageQueueDock from "./BulkImageQueueDock";
+import BulkApplyAllBar from "./BulkApplyAllBar";
 
 interface CompressImgViewProps {
   onSuccess: () => void;
@@ -37,6 +38,12 @@ interface CompressImgViewProps {
   initialFile?: File | null;
   initialFiles?: File[] | null;
   initialTargetKB?: number;
+}
+
+interface ImageCompressSettings {
+  useNumerical: boolean;
+  targetKB: number;
+  compressLevel: "lossless" | "light" | "balanced" | "maximum";
 }
 
 const PRESET_KB_CHIPS = [20, 50, 100, 200] as const;
@@ -73,11 +80,7 @@ export default function CompressImgView({
   const [files, setFiles] = useState<File[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [previewUrl, setPreviewUrl] = useState<string>("");
-  const [compressLevel, setCompressLevel] = useState<
-    "lossless" | "light" | "balanced" | "maximum"
-  >("balanced");
-  const [targetKB, setTargetKB] = useState<number>(initialTargetKB || 50);
-  const [useNumerical, setUseNumerical] = useState<boolean>(true);
+  const [settingsList, setSettingsList] = useState<ImageCompressSettings[]>([]);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progressText, setProgressText] = useState<string>("COMPRESSING...");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
@@ -86,11 +89,60 @@ export default function CompressImgView({
   const previewUrlRef = useRef<string>("");
 
   const file = files[activeIndex] || null;
+  const activeSettings: ImageCompressSettings = settingsList[activeIndex] || {
+    useNumerical: true,
+    targetKB: initialTargetKB || 50,
+    compressLevel: "balanced",
+  };
+  const { useNumerical, targetKB, compressLevel } = activeSettings;
+
+  const updateActiveSettings = useCallback(
+    (patch: Partial<ImageCompressSettings>) => {
+      setSettingsList((prev) =>
+        prev.map((item, idx) =>
+          idx === activeIndex ? { ...item, ...patch } : item
+        )
+      );
+    },
+    [activeIndex]
+  );
+
+  const setUseNumerical = (val: boolean) =>
+    updateActiveSettings({ useNumerical: val });
+  const setTargetKB = (val: number) => updateActiveSettings({ targetKB: val });
+  const setCompressLevel = (
+    val: "lossless" | "light" | "balanced" | "maximum"
+  ) => updateActiveSettings({ compressLevel: val });
+
+  const handleApplyToAll = () => {
+    setSettingsList((prev) => prev.map(() => ({ ...activeSettings })));
+    const label = activeSettings.useNumerical
+      ? `${activeSettings.targetKB} KB`
+      : activeSettings.compressLevel.toUpperCase();
+    showToast(
+      `Applied compression settings (${label}) to all ${files.length} images.`,
+      "success"
+    );
+  };
+
+  const allSynced =
+    settingsList.length <= 1 ||
+    settingsList.every(
+      (s) =>
+        s.useNumerical === activeSettings.useNumerical &&
+        s.targetKB === activeSettings.targetKB &&
+        s.compressLevel === activeSettings.compressLevel
+    );
 
   useEffect(() => {
     if (initialTargetKB && initialTargetKB > 0) {
-      setUseNumerical(true);
-      setTargetKB(initialTargetKB);
+      setSettingsList((prev) =>
+        prev.map((item) => ({
+          ...item,
+          useNumerical: true,
+          targetKB: initialTargetKB,
+        }))
+      );
     }
   }, [initialTargetKB]);
 
@@ -136,9 +188,20 @@ export default function CompressImgView({
         if (prev.length === 0 && next.length > 0) {
           setActiveIndex(0);
           setPreviewForFile(next[0]);
-          setTargetKB(getDefaultTargetKB(next[0].size, initialTargetKB));
         }
         return next;
+      });
+
+      setSettingsList((prev) => {
+        const baseTarget =
+          prev.length > 0
+            ? prev[0]
+            : {
+                useNumerical: true,
+                targetKB: getDefaultTargetKB(valid[0].size, initialTargetKB),
+                compressLevel: "balanced" as const,
+              };
+        return [...prev, ...valid.map(() => ({ ...baseTarget }))];
       });
     },
     [showToast, initialTargetKB, setPreviewForFile]
@@ -194,6 +257,7 @@ export default function CompressImgView({
       }
       return next;
     });
+    setSettingsList((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const reorderQueueItem = (fromIdx: number, toIdx: number) => {
@@ -206,6 +270,13 @@ export default function CompressImgView({
       setPreviewForFile(next[toIdx]);
       return next;
     });
+    setSettingsList((prev) => {
+      if (toIdx < 0 || toIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
   };
 
   const handleReset = () => {
@@ -214,33 +285,36 @@ export default function CompressImgView({
       previewUrlRef.current = "";
     }
     setFiles([]);
+    setSettingsList([]);
     setActiveIndex(0);
     setPreviewUrl("");
-    setTargetKB(initialTargetKB || 50);
     setIsProcessing(false);
   };
 
-  const compressOneImage = async (targetFile: File) => {
+  const compressOneImage = async (
+    targetFile: File,
+    cfg: ImageCompressSettings
+  ) => {
     const targetFmt: ImageFormat = normalizeSupportedEncodeFormat(
       targetFile.type
     );
-    if (useNumerical) {
-      const effectiveMaxKB = Math.max(1, targetKB || 50);
+    if (cfg.useNumerical) {
+      const effectiveMaxKB = Math.max(1, cfg.targetKB || 50);
       return await compressToTargetSizeKB(
         targetFile,
         effectiveMaxKB,
         targetFmt
       );
     }
-    if (compressLevel === "lossless") {
+    if (cfg.compressLevel === "lossless") {
       return await processImageLossless(targetFile, targetFmt);
     }
     const qualityMap = { light: 0.9, balanced: 0.7, maximum: 0.45 };
     const scaleMap = { light: 1.0, balanced: 0.85, maximum: 0.55 };
     return await processImageClientSide(
       targetFile,
-      qualityMap[compressLevel],
-      scaleMap[compressLevel],
+      qualityMap[cfg.compressLevel],
+      scaleMap[cfg.compressLevel],
       targetFmt,
       0
     );
@@ -255,7 +329,7 @@ export default function CompressImgView({
 
       if (files.length === 1) {
         const singleFile = files[0];
-        const res = await compressOneImage(singleFile);
+        const res = await compressOneImage(singleFile, activeSettings);
         if (res && res.blob) {
           const blob = res.blob;
           const cleanName = sanitizeFilename(
@@ -297,10 +371,11 @@ export default function CompressImgView({
 
         for (let i = 0; i < files.length; i++) {
           const f = files[i];
+          const itemCfg = settingsList[i] || activeSettings;
           totalOrigBytes += f.size;
           setProgressText(`COMPRESSING ${i + 1} / ${files.length}...`);
           await yieldFrame();
-          const res = await compressOneImage(f);
+          const res = await compressOneImage(f, itemCfg);
           if (res && res.blob) {
             const cleanName = sanitizeFilename(f.name.replace(/\.[^/.]+$/, ""));
             const ext = extFromMime(res.format);
@@ -434,23 +509,35 @@ export default function CompressImgView({
           </button>
         </div>
       ) : (
-        <div className="max-w-3xl mx-auto space-y-6">
-          <BulkImageQueueDock
-            files={files}
-            activeIndex={activeIndex}
-            onSelectIndex={selectQueueItem}
-            onRemoveIndex={removeQueueItem}
-            onReorder={reorderQueueItem}
-            onAddFilesTrigger={() => fileInputRef.current?.click()}
-            onDropFiles={(dropped) => validateAndSetupFiles(dropped)}
-            onClearAll={handleReset}
-            accentColor="emerald"
-            previewUrl={previewUrl}
-          />
+        <div
+          className={
+            files.length > 1
+              ? "max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+              : "max-w-3xl mx-auto space-y-6"
+          }
+        >
+          <div className={files.length > 1 ? "lg:col-span-7 min-w-0" : ""}>
+            <BulkImageQueueDock
+              files={files}
+              activeIndex={activeIndex}
+              onSelectIndex={selectQueueItem}
+              onRemoveIndex={removeQueueItem}
+              onReorder={reorderQueueItem}
+              onAddFilesTrigger={() => fileInputRef.current?.click()}
+              onDropFiles={(dropped) => validateAndSetupFiles(dropped)}
+              onClearAll={handleReset}
+              accentColor="emerald"
+              previewUrl={previewUrl}
+            />
+          </div>
 
           {/* Controls & Parameters */}
           {file && (
-            <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-6 space-y-6">
+            <div
+              className={`bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 sm:p-6 space-y-5 ${
+                files.length > 1 ? "lg:col-span-5 lg:sticky lg:top-20" : ""
+              }`}
+            >
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                 <h3 className="font-mono font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 text-white">
                   <FolderOpen className="w-4 h-4" /> COMPRESSION SETTINGS
@@ -465,7 +552,24 @@ export default function CompressImgView({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <BulkApplyAllBar
+                fileCount={files.length}
+                activeIndex={activeIndex}
+                unitLabel="images"
+                onApplyToAll={handleApplyToAll}
+                settingSummary={
+                  useNumerical ? `${targetKB} KB` : compressLevel.toUpperCase()
+                }
+                allSynced={allSynced}
+              />
+
+              <div
+                className={
+                  files.length > 1
+                    ? "space-y-5"
+                    : "grid grid-cols-1 md:grid-cols-2 gap-6"
+                }
+              >
                 {/* File Info */}
                 <div className="bg-black border-2 border-zinc-800 p-4 rounded-lg space-y-2 text-xs font-mono flex flex-col justify-center">
                   <div className="flex justify-between border-b border-zinc-800 pb-1.5">

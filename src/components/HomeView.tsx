@@ -42,7 +42,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-compress-img",
     title: "Compress Image",
-    desc: "Shrink JPG, PNG, WebP, and AVIF images to your exact target KB size (20KB, 50KB, 100KB).",
+    desc: "Shrink images to exact KB targets.",
     view: "compress_img",
     path: "/compress-image",
     category: "IMAGE",
@@ -52,7 +52,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-rotate-flip-img",
     title: "Rotate & Flip Image",
-    desc: "Rotate single or bulk images (90°/180°/270° + fine straighten), flip horizontal/vertical, and crop—with direct download without ZIP.",
+    desc: "Rotate, straighten, flip, or crop photos.",
     view: "rotate_flip_img",
     path: "/rotate-flip-image",
     category: "IMAGE",
@@ -62,7 +62,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-convert-img",
     title: "Convert Image Format",
-    desc: "Convert single or bulk images between PNG, JPG, WebP, and AVIF formats instantly.",
+    desc: "Convert between PNG, JPG, WebP, and AVIF.",
     view: "convert_img",
     path: "/convert-image",
     category: "IMAGE",
@@ -72,7 +72,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-image-watermark-remover",
     title: "Image Watermark Remover",
-    desc: "Remove logos, stamps, and text watermarks from single or bulk images locally with zero-trace inpainting.",
+    desc: "Erase logos, stamps, and text from images.",
     view: "image_watermark_remover",
     path: "/remove-image-watermark",
     category: "IMAGE",
@@ -82,7 +82,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-video-editor",
     title: "Video Editor Studio",
-    desc: "Edit video in your browser on your computer: cut, split, crop, rotate, flip, resize, speed, reverse, watermark, and fix videos.",
+    desc: "Trim, crop, resize, speed, and edit videos.",
     view: "video_editor",
     path: "/video-editor",
     category: "VIDEO",
@@ -92,7 +92,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-cut-video",
     title: "Cut Out Part of a Video",
-    desc: "Trim video start/end OR cut out an unwanted middle section and seamlessly stitch the remaining clip.",
+    desc: "Trim edges or cut out middle sections.",
     view: "video_editor",
     path: "/cut-video",
     category: "VIDEO",
@@ -103,7 +103,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-split-video",
     title: "Split Video",
-    desc: "Split any video into 2, 3, or 4 equal clips locally—with direct download without ZIP or as a ZIP bundle.",
+    desc: "Split a video into 2, 3, or 4 equal clips.",
     view: "video_editor",
     path: "/split-video",
     category: "VIDEO",
@@ -114,7 +114,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-crop-aspect-video",
     title: "Crop & Change Aspect Ratio",
-    desc: "Crop video framing and convert aspect ratio between 16:9 Landscape, 9:16 Reels/Shorts, 1:1 Square, 4:5, and 4:3.",
+    desc: "Crop framing for 16:9, 9:16, 1:1, or 4:5.",
     view: "video_editor",
     path: "/crop-video",
     category: "VIDEO",
@@ -125,7 +125,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-rotate-flip-video",
     title: "Rotate & Flip Video",
-    desc: "Rotate sideways videos by 90°, 180°, or 270° and mirror horizontally or vertically in your browser.",
+    desc: "Rotate 90°/180°/270° or mirror clips.",
     view: "video_editor",
     path: "/rotate-video",
     category: "VIDEO",
@@ -136,7 +136,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-resize-fps-video",
     title: "Resize Video & Frame Rate",
-    desc: "Resize video resolution (1080p, 720p, 480p, 360p) and change frame rate (12, 15, 24, 30, 60 FPS) locally.",
+    desc: "Change resolution (1080p–360p) and FPS.",
     view: "video_editor",
     path: "/resize-video",
     category: "VIDEO",
@@ -147,7 +147,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-speed-reverse-video",
     title: "Change Speed & Reverse Video",
-    desc: "Slow down (0.25x–0.5x), speed up (1.5x–4x), or play your video clip backwards (Reverse Video) locally.",
+    desc: "Slow down, speed up, or reverse clips.",
     view: "video_editor",
     path: "/reverse-video",
     category: "VIDEO",
@@ -158,7 +158,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-volume-mute-video",
     title: "Change Volume & Remove Audio",
-    desc: "Boost video volume up to 400%, lower quiet audio, or completely remove/mute the audio track from any video.",
+    desc: "Boost video volume or mute audio track.",
     view: "video_editor",
     path: "/change-video-volume",
     category: "VIDEO",
@@ -169,7 +169,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-text-watermark-video",
     title: "Add Text & Watermark to Video",
-    desc: "Burn custom text captions or overlay a text/PNG logo watermark in any corner of your video with opacity control.",
+    desc: "Overlay captions or logo watermarks.",
     view: "video_editor",
     path: "/add-watermark-to-video",
     category: "VIDEO",
@@ -180,7 +180,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-fix-video",
     title: "Fix a Video That Won’t Play",
-    desc: "Repair broken containers, missing index headers, and unplayable MOV/MKV/WebM streams into standard MP4/WebM.",
+    desc: "Repair broken MOV, MKV, or MP4 streams.",
     view: "video_editor",
     path: "/fix-video",
     category: "VIDEO",
@@ -191,7 +191,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-image-to-video",
     title: "Image to Video",
-    desc: "Combine multiple photos into an MP4, WebM, or GIF video slideshow with Ken Burns zoom, crossfades, and background audio.",
+    desc: "Turn photos into MP4, WebM, or GIF videos.",
     view: "image_to_video",
     path: "/image-to-video",
     category: "VIDEO",
@@ -201,7 +201,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-video-converter",
     title: "Video Converter",
-    desc: "Convert and compress single or bulk MP4, WebM, MOV, or turn video clips into looping Animated GIFs locally.",
+    desc: "Convert MP4, WebM, MOV, or export GIFs.",
     view: "video_converter",
     path: "/video-converter",
     category: "VIDEO",
@@ -211,7 +211,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-video-extractor",
     title: "Extract a Frame (Video to Image)",
-    desc: "Extract high-res JPG, PNG, or WebP frame sequences, intervals, or single snapshots from videos—with direct download without ZIP.",
+    desc: "Capture JPG, PNG, or WebP video frames.",
     view: "video_extractor",
     path: "/video-extractor",
     category: "VIDEO",
@@ -221,7 +221,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-audio-editor",
     title: "Audio Editor Studio",
-    desc: "Edit audio in your browser: 400% volume booster, bass booster, 5-band equalizer, speed changer, pitch shifter, and reverse audio.",
+    desc: "Boost volume, EQ, speed, pitch, or reverse.",
     view: "audio_editor",
     path: "/audio-editor",
     category: "AUDIO",
@@ -231,7 +231,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-audio-volume-booster",
     title: "Audio Volume Booster",
-    desc: "Boost quiet MP3, WAV, and M4A audio files up to 400% with soft-clipping limiter and peak normalization.",
+    desc: "Boost quiet audio tracks up to 400%.",
     view: "audio_editor",
     path: "/audio-volume-booster",
     category: "AUDIO",
@@ -242,7 +242,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-bass-booster",
     title: "Bass Booster & Equalizer",
-    desc: "Apply +6dB Warm, +12dB Deep, or +18dB Sub-Bass boost and sculpt frequencies with a 5-band studio graphic equalizer.",
+    desc: "Enhance bass and tune a 5-band EQ.",
     view: "audio_editor",
     path: "/bass-booster",
     category: "AUDIO",
@@ -253,7 +253,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-audio-pitch-speed",
     title: "Change Pitch & Audio Speed",
-    desc: "Shift musical pitch up or down (-12 to +12 semitones), change playback speed (0.5x–2.0x), or reverse audio locally.",
+    desc: "Shift pitch, adjust tempo, or reverse audio.",
     view: "audio_editor",
     path: "/change-audio-pitch",
     category: "AUDIO",
@@ -264,7 +264,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-compress-audio",
     title: "Compress Audio (MP3 & WAV)",
-    desc: "Shrink single or bulk MP3, WAV, M4A, OGG, and FLAC files by up to 85%—with dedicated MP3 Compressor & WAV Compressor modes.",
+    desc: "Shrink MP3, WAV, M4A, and OGG file sizes.",
     view: "compress_audio",
     path: "/compress-audio",
     category: "AUDIO",
@@ -274,7 +274,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-audio-converter",
     title: "Audio Converter",
-    desc: "Transcode single or bulk MP3, WAV (16/24/8-bit), WebM Opus, OGG, and M4A audio files with custom sample rate and channels.",
+    desc: "Convert between MP3, WAV, OGG, and M4A.",
     view: "audio_converter",
     path: "/audio-converter",
     category: "AUDIO",
@@ -284,7 +284,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-audio-extractor",
     title: "Audio Extractor",
-    desc: "Extract lossless WAV, WebM Opus, OGG, or M4A audio tracks from single or bulk MP4, WebM, MOV, and MKV videos.",
+    desc: "Extract WAV, OGG, or M4A audio from video.",
     view: "audio_extractor",
     path: "/audio-extractor",
     category: "AUDIO",
@@ -294,7 +294,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-compress-pdf",
     title: "Compress PDF",
-    desc: "Reduce PDF file size with stream compression and image downsampling.",
+    desc: "Shrink PDF file sizes locally.",
     view: "compress_pdf",
     path: "/compress-pdf",
     category: "PDF",
@@ -304,7 +304,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-merge-pdf",
     title: "Merge PDF",
-    desc: "Join multiple PDF files together with drag-and-drop sorting.",
+    desc: "Combine multiple PDFs in custom order.",
     view: "merge_pdf",
     path: "/merge-pdf",
     category: "PDF",
@@ -314,7 +314,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-image-to-pdf",
     title: "PDF Maker",
-    desc: "Scan documents with your mobile camera or combine photos into a crisp A4, Letter, or auto-fit PDF.",
+    desc: "Scan docs or combine photos into PDF.",
     view: "image_to_pdf",
     path: "/image-to-pdf",
     category: "PDF",
@@ -323,18 +323,18 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   },
   {
     id: "action-sign-pdf",
-    title: "Sign PDF",
-    desc: "Draw, type, or stamp visual signatures onto any PDF page locally.",
+    title: "Sign Document",
+    desc: "Sign PDFs and images locally.",
     view: "sign_pdf",
-    path: "/sign-pdf",
+    path: "/sign-document",
     category: "SIGN",
     tag: "SIGNATURE STUDIO",
-    keywords: "esign pdf electronic signature stamp sign document visual signature",
+    keywords: "sign document esign pdf sign image electronic signature stamp visual signature jpg png",
   },
   {
     id: "action-pdf-to-word",
     title: "PDF to Word",
-    desc: "Extract PDF text and layouts into an editable Word (.docx) file.",
+    desc: "Convert PDF text into editable DOCX.",
     view: "pdf_to_word",
     path: "/pdf-to-word",
     category: "WORD",
@@ -344,7 +344,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-word-to-pdf",
     title: "Word to PDF",
-    desc: "Basic local conversion of Word (.docx, .rtf, .txt) files into paginated PDFs.",
+    desc: "Convert DOCX, RTF, and TXT to PDF.",
     view: "word_to_pdf",
     path: "/word-to-pdf",
     category: "WORD",
@@ -352,19 +352,9 @@ const QUICK_ACTIONS: QuickActionItem[] = [
     keywords: "docx to pdf doc to pdf microsoft word converter",
   },
   {
-    id: "action-passport-photo",
-    title: "Passport Photo Maker",
-    desc: "Remove backgrounds, set backdrop color, and export 300 DPI biometric photos.",
-    view: "passport_photo",
-    path: "/passport-photo",
-    category: "SIGN",
-    tag: "BIOMETRIC STUDIO",
-    keywords: "passport size photo maker id photo background remover",
-  },
-  {
     id: "action-organize-pdf",
     title: "Organize PDF Pages",
-    desc: "Reorder, rotate, duplicate, or delete PDF pages visually.",
+    desc: "Reorder, rotate, or duplicate PDF pages.",
     view: "organize_pdf",
     path: "/organize-pdf",
     category: "PDF",
@@ -374,7 +364,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-remove-pdf-pages",
     title: "Remove PDF Pages",
-    desc: "Preview thumbnails and delete unwanted PDF pages losslessly.",
+    desc: "Delete unwanted pages from a PDF.",
     view: "remove_pdf_pages",
     path: "/remove-pdf-pages",
     category: "PDF",
@@ -384,7 +374,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-pdf-to-images",
     title: "PDF to Images",
-    desc: "Export PDF pages as high-quality images or batch download as ZIP.",
+    desc: "Export PDF pages as JPG or PNG images.",
     view: "pdf_to_images",
     path: "/pdf-to-images",
     category: "PDF",
@@ -394,7 +384,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-lock-pdf",
     title: "Lock PDF",
-    desc: "Add basic standard PDF RC4-128 password protection and permission flags.",
+    desc: "Add password protection to PDFs.",
     view: "lock_pdf",
     path: "/lock-pdf",
     category: "SIGN",
@@ -404,7 +394,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-unlock-pdf",
     title: "Unlock PDF",
-    desc: "Remove password prompts and printing/copying restrictions from PDFs.",
+    desc: "Remove passwords and restrictions.",
     view: "unlock_pdf",
     path: "/unlock-pdf",
     category: "SIGN",
@@ -414,7 +404,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-watermark-pdf",
     title: "Watermark PDF",
-    desc: "Stamp custom text or logo watermarks with rotation and opacity.",
+    desc: "Stamp custom text or logo watermarks.",
     view: "watermark_pdf",
     path: "/watermark-pdf",
     category: "PDF",
@@ -424,7 +414,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-pdf-watermark-remover",
     title: "PDF Watermark Remover",
-    desc: "Erase diagonal stamps, faded text, and watermarks from PDF pages locally while keeping text sharp.",
+    desc: "Erase stamps and watermarks from PDFs.",
     view: "pdf_watermark_remover",
     path: "/remove-pdf-watermark",
     category: "PDF",
@@ -434,7 +424,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-excel-to-pdf",
     title: "Excel to PDF",
-    desc: "Basic local conversion of Excel (.xlsx) and CSV spreadsheets into PDF tables.",
+    desc: "Convert XLSX and CSV sheets to PDF.",
     view: "excel_to_pdf",
     path: "/excel-to-pdf",
     category: "WORD",
@@ -444,7 +434,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-pdf-to-excel",
     title: "PDF to Excel",
-    desc: "Extract tables from PDF pages into editable Excel (.xlsx) or CSV.",
+    desc: "Extract PDF tables to XLSX or CSV.",
     view: "pdf_to_excel",
     path: "/pdf-to-excel",
     category: "WORD",
@@ -454,7 +444,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-ppt-to-pdf",
     title: "PowerPoint to PDF",
-    desc: "Basic local conversion of PowerPoint (.pptx) slide decks into PDFs.",
+    desc: "Convert PPTX slide decks into PDF.",
     view: "ppt_to_pdf",
     path: "/powerpoint-to-pdf",
     category: "WORD",
@@ -464,7 +454,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-pdf-to-ppt",
     title: "PDF to PowerPoint",
-    desc: "Transform PDF pages into widescreen PowerPoint (.pptx) presentations.",
+    desc: "Turn PDF pages into PPTX slides.",
     view: "pdf_to_ppt",
     path: "/pdf-to-powerpoint",
     category: "WORD",
@@ -474,7 +464,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "action-word-to-jpg",
     title: "Word to Image",
-    desc: "Render Word (.docx, .rtf, .txt) pages into high-res JPG images.",
+    desc: "Render Word pages as JPG images.",
     view: "word_to_jpg",
     path: "/word-to-jpg",
     category: "WORD",
@@ -506,19 +496,32 @@ export default function HomeView({
     setInternalCategory(cat);
     onSelectCategory?.(cat);
   };
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)").matches : false
+  );
+  const [hasManualViewMode, setHasManualViewMode] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<"grid" | "list">(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches
+      ? "list"
+      : "grid"
   );
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
     const mq = window.matchMedia("(max-width: 767px)");
-    const update = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    const update = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (!hasManualViewMode) {
+        setViewMode(e.matches ? "list" : "grid");
+      }
+    };
     setIsMobile(mq.matches);
+    if (!hasManualViewMode) {
+      setViewMode(mq.matches ? "list" : "grid");
+    }
     mq.addEventListener?.("change", update);
     return () => mq.removeEventListener?.("change", update);
-  }, []);
+  }, [hasManualViewMode]);
 
   const availableActions = useMemo(
     () =>
@@ -551,7 +554,7 @@ export default function HomeView({
 
   return (
     <section
-      className="space-y-4 sm:space-y-5 animate-fade-in select-none"
+      className="space-y-6 sm:space-y-7 animate-fade-in select-none"
       id="home-view"
       aria-label="System Deck"
       onCopy={(e) => e.preventDefault()}
@@ -623,7 +626,10 @@ export default function HomeView({
             >
               <button
                 type="button"
-                onClick={() => setViewMode("grid")}
+                onClick={() => {
+                  setHasManualViewMode(true);
+                  setViewMode("grid");
+                }}
                 aria-label="Grid view"
                 aria-pressed={viewMode === "grid"}
                 title="Grid View"
@@ -637,7 +643,10 @@ export default function HomeView({
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode("list")}
+                onClick={() => {
+                  setHasManualViewMode(true);
+                  setViewMode("list");
+                }}
                 aria-label="List view"
                 aria-pressed={viewMode === "list"}
                 title="List View"
@@ -669,7 +678,7 @@ export default function HomeView({
       {viewMode === "grid" ? (
         <div
           key={`grid_${selectedCategory}`}
-          className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 select-none"
+          className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5 lg:gap-6 select-none"
         >
           {filteredActions.map((action, idx) => {
             return (
@@ -711,7 +720,7 @@ export default function HomeView({
           })}
         </div>
       ) : (
-        <div key={`list_${selectedCategory}`} className="flex flex-col gap-2.5 select-none">
+        <div key={`list_${selectedCategory}`} className="flex flex-col gap-3.5 sm:gap-4 select-none">
           {filteredActions.map((action, idx) => {
             return (
               <a

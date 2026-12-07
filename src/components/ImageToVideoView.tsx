@@ -23,6 +23,7 @@ import { useFileDrop } from "../context/FileDropContext";
 import ModuleIconBadge from "./ModuleIconBadge";
 import BulkImageQueueDock from "./BulkImageQueueDock";
 import { encodeAnimatedGif } from "./VideoConverterView";
+import { createSafeMediaRecorder } from "../utils/videoExportHelper";
 
 interface ImageToVideoViewProps {
   onSuccess: () => void;
@@ -316,30 +317,6 @@ export default function ImageToVideoView({
           statusNote: `Animated GIF Slideshow (${files.length} Images • ${outW}×${outH})`,
         });
       } else {
-        const candidates =
-          exportFormat === "mp4"
-            ? [
-                "video/mp4;codecs=avc1",
-                "video/mp4",
-                "video/webm;codecs=vp9",
-                "video/webm",
-              ]
-            : [
-                "video/webm;codecs=vp9,opus",
-                "video/webm;codecs=vp8,opus",
-                "video/webm",
-              ];
-        let selectedMime = "video/webm";
-        for (const c of candidates) {
-          if (
-            typeof MediaRecorder !== "undefined" &&
-            MediaRecorder.isTypeSupported(c)
-          ) {
-            selectedMime = c;
-            break;
-          }
-        }
-
         const stream = canvas.captureStream(fps);
         let audioCtx: AudioContext | null = null;
         let audioSource: AudioBufferSourceNode | null = null;
@@ -347,6 +324,9 @@ export default function ImageToVideoView({
         if (audioFile) {
           try {
             audioCtx = new AudioContext();
+            if (audioCtx.state === "suspended") {
+              await audioCtx.resume().catch(() => {});
+            }
             const arr = await audioFile.arrayBuffer();
             const decodedAudio = await audioCtx.decodeAudioData(arr.slice(0));
             const dest = audioCtx.createMediaStreamDestination();
@@ -360,22 +340,24 @@ export default function ImageToVideoView({
           }
         }
 
+        const { recorder, baseMime, ext, fellBackFromMp4 } =
+          createSafeMediaRecorder(stream, exportFormat, 4_000_000);
+
         const chunks: BlobPart[] = [];
-        const recorder = new MediaRecorder(stream, {
-          mimeType: selectedMime,
-          videoBitsPerSecond: 4_000_000,
-        });
         recorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) chunks.push(e.data);
         };
-        const finished = new Promise<Blob>((resolve) => {
+        const finished = new Promise<Blob>((resolve, reject) => {
           recorder.onstop = () => {
-            resolve(
-              new Blob(chunks, {
-                type: exportFormat === "mp4" ? "video/mp4" : "video/webm",
-              })
-            );
+            const blob = new Blob(chunks, { type: baseMime });
+            if (blob.size === 0) {
+              reject(new Error("Recorded video was empty. Please try WebM or GIF format."));
+            } else {
+              resolve(blob);
+            }
           };
+          recorder.onerror = () =>
+            reject(new Error("Video encoder encountered an error during recording."));
         });
 
         // Draw first frame before starting
@@ -470,22 +452,26 @@ export default function ImageToVideoView({
             audioSource.stop();
           } catch {}
         }
-        if (recorder.state !== "inactive") recorder.stop();
+        if (recorder.state !== "inactive") {
+          try {
+            recorder.requestData();
+          } catch {}
+          recorder.stop();
+        }
         const outBlob = await finished;
         if (audioCtx) await audioCtx.close().catch(() => {});
 
-        const ext = exportFormat === "mp4" ? "mp4" : "webm";
         await saveFile("image_to_video", {
           blob: outBlob,
           filename: `${baseName}_video.${ext}`,
           size: outBlob.size,
-          format: outBlob.type,
+          format: baseMime,
           originalName: `${files.length} Images`,
           originalSize: totalOrigBytes,
           previewPages: [firstPreview],
           statusNote: `Image to ${ext.toUpperCase()} Video (${files.length} Images • ${outW}×${outH} • ${
             loadedImages.length * secondsPerSlide
-          }s)`,
+          }s)${fellBackFromMp4 ? " • WebM container used by browser" : ""}`,
         });
       }
 

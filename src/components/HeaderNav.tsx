@@ -35,10 +35,10 @@ interface NavModuleItem {
 const NAV_ITEMS: NavModuleItem[] = [
   {
     view: "sign_pdf",
-    label: "Sign PDF",
-    title: "Sign PDF",
+    label: "Sign Document",
+    title: "Sign Document",
     category: "SIGN",
-    path: "/sign-pdf",
+    path: "/sign-document",
     iconBg: "#4a78a6",
   },
   {
@@ -56,14 +56,6 @@ const NAV_ITEMS: NavModuleItem[] = [
     category: "SIGN",
     path: "/unlock-pdf",
     iconBg: "#4a8c6f",
-  },
-  {
-    view: "passport_photo",
-    label: "Passport Photo",
-    title: "Passport Photo",
-    category: "SIGN",
-    path: "/passport-photo",
-    iconBg: "#5c8c46",
   },
   {
     view: "compress_img",

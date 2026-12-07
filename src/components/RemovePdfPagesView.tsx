@@ -5,7 +5,6 @@
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import {
-  FileMinus,
   Trash2,
   RotateCcw,
   Zap,
@@ -15,7 +14,7 @@ import {
   FileText,
 } from "lucide-react";
 import { PDFDocument } from "pdf-lib";
-import { formatBytes, yieldFrame } from "../utils/imageProcessor";
+import { yieldFrame } from "../utils/imageProcessor";
 import { saveFile } from "../utils/db";
 import { loadPdfJsLibrary } from "../utils/pdfProcessor";
 import { sanitizeFilename } from "../utils/sanitizer";
@@ -106,9 +105,9 @@ export default function RemovePdfPagesView({
   const [thumbnails, setThumbnails] = useState<PageThumbnail[]>([]);
   const [pagesToRemove, setPagesToRemove] = useState<Set<number>>(new Set());
   const [rangeInput, setRangeInput] = useState<string>("");
-  const [isLoadingPages, setIsLoadingPages] = useState<boolean>(false);
+  const [, setIsLoadingPages] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [unlockedPassword, setUnlockedPassword] = useState<string | undefined>(undefined);
 

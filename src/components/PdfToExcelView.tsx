@@ -5,7 +5,6 @@
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import {
-  Table as TableIcon,
   FolderOpen,
   Zap,
   Grid,
@@ -333,9 +332,9 @@ export default function PdfToExcelView({
   const [rawItems, setRawItems] = useState<RawTextItem[]>([]);
   const [numPages, setNumPages] = useState<number>(0);
   const [activePageIdx, setActivePageIdx] = useState<number>(0);
-  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [, setIsParsing] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   // Configuration

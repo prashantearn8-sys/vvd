@@ -10,13 +10,8 @@ import {
   Check,
   QrCode,
   Sliders,
-  ShieldCheck,
-  Smartphone,
-  Lock,
   Zap,
   X,
-  ExternalLink,
-  ArrowRight,
 } from "lucide-react";
 import { useToast } from "../context/ToastContext";
 import { sanitizeTextInput } from "../utils/sanitizer";
@@ -709,7 +704,7 @@ export default function BuyMeCoffeeSection({ onContactClick, isContactOpen }: Bu
             <span>Need custom features, enterprise format tools, or help?</span>
             <a
               href="mailto:burnster1826@gmail.com"
-              onClick={(e) => {
+              onClick={() => {
                 if (onContactClick) {
                   onContactClick();
                 }

@@ -202,7 +202,6 @@ export function FileDropProvider({ children, currentView, onRouteWithFiles }: Fi
       "lock_pdf",
       "unlock_pdf",
       "sign_pdf",
-      "passport_photo",
       "rotate_flip_img",
       "audio_converter",
       "audio_extractor",

@@ -28,5 +28,4 @@ MONO-TRANSCODER provides 20 client-side document and image tools that execute in
 16. **PDF to PowerPoint**: `https://monotranscoder.runs-on.dev/pdf-to-powerpoint`
 17. **Lock PDF (Basic RC4-128 Password Protection)**: `https://monotranscoder.runs-on.dev/lock-pdf`
 18. **Unlock PDF**: `https://monotranscoder.runs-on.dev/unlock-pdf`
-19. **Sign PDF (Visual Signature Stamp)**: `https://monotranscoder.runs-on.dev/sign-pdf`
-20. **Passport Photo Maker**: `https://monotranscoder.runs-on.dev/passport-photo`
+19. **Sign Document (Visual Signature Stamp)**: `https://monotranscoder.runs-on.dev/sign-document`

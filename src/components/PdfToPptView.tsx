@@ -5,7 +5,6 @@
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import {
-  Presentation,
   FolderOpen,
   Zap,
   Layers,
@@ -454,9 +453,9 @@ export default function PdfToPptView({
   const [file, setFile] = useState<File | null>(null);
   const [unlockedPassword, setUnlockedPassword] = useState<string | undefined>(undefined);
   const [slidePreviews, setSlidePreviews] = useState<ExtractedSlidePreview[]>([]);
-  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [, setIsParsing] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   // Settings

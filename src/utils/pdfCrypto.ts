@@ -450,3 +450,153 @@ export async function encryptPdfBuffer(
     updateFieldAppearances: false,
   });
 }
+
+function getRawBytesFromPdfString(val: any): Uint8Array | null {
+  if (!val) return null;
+  if (val instanceof PDFString || val instanceof PDFHexString) {
+    return val.asBytes();
+  }
+  return null;
+}
+
+/**
+ * Attempts 100% lossless in-place decryption of Standard V1/V2 (R2/R3 RC4) encrypted PDFs
+ * without rasterizing or compressing any pages, text, fonts, or images.
+ * Returns null if the PDF uses AES (V4/V5) or non-standard encryption so callers can fall back cleanly.
+ */
+export async function decryptPdfBufferLossless(
+  sourceBuffer: ArrayBuffer,
+  password: string
+): Promise<Uint8Array | null> {
+  try {
+    const pdfDoc = await PDFDocument.load(sourceBuffer, {
+      ignoreEncryption: true,
+      updateMetadata: false,
+    });
+
+    const encryptRef = pdfDoc.context.trailerInfo.Encrypt;
+    if (!encryptRef) {
+      // Not encrypted at all — re-save uncompressed as original quality
+      return await pdfDoc.save({
+        useObjectStreams: false,
+        objectsPerTick: Infinity,
+        updateFieldAppearances: false,
+      });
+    }
+
+    const encryptDict = pdfDoc.context.lookup(encryptRef);
+    if (!(encryptDict instanceof PDFDict)) return null;
+
+    const filter = encryptDict.get(PDFName.of("Filter"));
+    if (filter && filter.toString() !== "/Standard") return null;
+
+    const vObj = encryptDict.get(PDFName.of("V"));
+    const rObj = encryptDict.get(PDFName.of("R"));
+    const vNum = vObj instanceof PDFNumber ? vObj.asNumber() : 0;
+    const rNum = rObj instanceof PDFNumber ? rObj.asNumber() : 0;
+
+    // Only decrypt RC4 Standard Security Handler V=1/2, R=2/3 losslessly here
+    if ((vNum !== 1 && vNum !== 2) || (rNum !== 2 && rNum !== 3)) {
+      return null;
+    }
+
+    const lenObj = encryptDict.get(PDFName.of("Length"));
+    const keyBits =
+      vNum === 1 ? 40 : lenObj instanceof PDFNumber ? lenObj.asNumber() : 40;
+    const keyLenBytes = Math.max(5, Math.min(16, Math.floor(keyBits / 8)));
+
+    const oBytes = getRawBytesFromPdfString(encryptDict.get(PDFName.of("O")));
+    const uBytes = getRawBytesFromPdfString(encryptDict.get(PDFName.of("U")));
+    const pObj = encryptDict.get(PDFName.of("P"));
+    if (!oBytes || !uBytes || !(pObj instanceof PDFNumber)) return null;
+    const permissions = pObj.asNumber() | 0;
+
+    const idArr = pdfDoc.context.lookup(pdfDoc.context.trailerInfo.ID);
+    let fileId: Uint8Array = new Uint8Array(0);
+    if (idArr instanceof PDFArray && idArr.size() > 0) {
+      const firstId = getRawBytesFromPdfString(idArr.get(0));
+      if (firstId) fileId = firstId;
+    }
+
+    const computeKey = (pwd: string): Uint8Array => {
+      const padded = padOrTruncatePassword(pwd);
+      const permBytes = new Uint8Array(4);
+      permBytes[0] = permissions & 0xff;
+      permBytes[1] = (permissions >>> 8) & 0xff;
+      permBytes[2] = (permissions >>> 16) & 0xff;
+      permBytes[3] = (permissions >>> 24) & 0xff;
+      let digest = md5(concatUint8Arrays([padded, oBytes, permBytes, fileId]));
+      if (rNum >= 3) {
+        for (let i = 0; i < 50; i++) {
+          digest = md5(digest.slice(0, keyLenBytes));
+        }
+      }
+      return digest.slice(0, keyLenBytes);
+    };
+
+    const verifyUserKey = (key: Uint8Array): boolean => {
+      if (rNum === 2) {
+        const expected = rc4(key, PDF_PADDING);
+        if (uBytes.length < 32) return false;
+        for (let i = 0; i < 32; i++) {
+          if (expected[i] !== uBytes[i]) return false;
+        }
+        return true;
+      }
+      // R3: compare first 16 bytes
+      const expected = computeUserValueR3(key, fileId);
+      if (uBytes.length < 16) return false;
+      for (let i = 0; i < 16; i++) {
+        if (expected[i] !== uBytes[i]) return false;
+      }
+      return true;
+    };
+
+    // Try user password directly first, then empty password (owner-only lock)
+    let fileKey: Uint8Array | null = null;
+    const candidatePwds = password ? [password, ""] : [""];
+    for (const candidate of candidatePwds) {
+      const k = computeKey(candidate);
+      if (verifyUserKey(k)) {
+        fileKey = k;
+        break;
+      }
+    }
+    if (!fileKey) return null;
+
+    // RC4 is symmetric: applying RC4 with the same per-object key decrypts every indirect object!
+    const encryptObjNum =
+      typeof (encryptRef as any)?.objectNumber === "number"
+        ? (encryptRef as any).objectNumber
+        : -1;
+
+    const indirectObjects = pdfDoc.context.enumerateIndirectObjects();
+    for (const [ref, obj] of indirectObjects) {
+      if (ref.objectNumber === encryptObjNum) continue;
+      const objKey = deriveObjectRc4Key(
+        fileKey,
+        ref.objectNumber,
+        ref.generationNumber
+      );
+      encryptPdfObjectInPlace(pdfDoc.context, ref, obj, objKey);
+    }
+
+    // Remove /Encrypt dictionary from trailer
+    delete (pdfDoc.context.trailerInfo as any).Encrypt;
+    if (encryptObjNum > 0) {
+      try {
+        pdfDoc.context.delete(encryptRef as any);
+      } catch {
+        // Ignore if already unreferenced
+      }
+    }
+
+    return await pdfDoc.save({
+      useObjectStreams: false,
+      objectsPerTick: Infinity,
+      updateFieldAppearances: false,
+    });
+  } catch {
+    return null;
+  }
+}

@@ -14,12 +14,12 @@ const PRIVACY_SECTIONS = [
   {
     title: "1. 100% LOCAL CLIENT-SIDE DOCUMENT & IMAGE PROCESSING",
     content:
-      "All file operations across our 20 tools—including Sign PDF, Compress Image, Compress PDF, Convert Image Format, Image to PDF, Merge PDF, PDF to Images, Remove PDF Pages, Organize PDF Pages, Watermark PDF, Word to PDF, Word to Image, PDF to Word, Excel to PDF, PDF to Excel, PowerPoint to PDF, PDF to PowerPoint, Lock PDF, Unlock PDF, and Passport Photo Maker—execute strictly inside your local browser sandbox using HTML5 Canvas APIs, PDF.js, pdf-lib, and client-side OpenXML engines. Your documents, spreadsheets, presentations, and photos never leave your device.",
+      "All file operations across our tools—including Sign Document, Compress Image, Compress PDF, Convert Image Format, Image to PDF, Merge PDF, PDF to Images, Remove PDF Pages, Organize PDF Pages, Watermark PDF, Word to PDF, Word to Image, PDF to Word, Excel to PDF, PDF to Excel, PowerPoint to PDF, PDF to PowerPoint, Lock PDF, and Unlock PDF—execute strictly inside your local browser sandbox using HTML5 Canvas APIs, PDF.js, pdf-lib, and client-side OpenXML engines. Your documents, spreadsheets, presentations, and photos never leave your device.",
   },
   {
     title: "2. OPTIONAL GOOGLE SIGN-IN & CLOUD SIGNATURE SYNC",
     content:
-      "Signing in with Google (powered by Firebase Authentication) is completely optional; all file tools work without an account. When you sign in, MONO-TRANSCODER stores your Google display name, profile photo URL, and verified email address (kept in an owner-only private record) and synchronizes the reusable signature templates you create in Sign PDF across your computers and mobile devices via Google Cloud Firestore. Your actual PDF files are never uploaded—only your saved signature templates are synced so you can reuse them anywhere.",
+      "Signing in with Google (powered by Firebase Authentication) is completely optional; all file tools work without an account. When you sign in, MONO-TRANSCODER stores your Google display name, profile photo URL, and verified email address (kept in an owner-only private record) and synchronizes the reusable signature templates you create in Sign Document across your computers and mobile devices via Google Cloud Firestore. Your actual documents and images are never uploaded—only your saved signature templates are synced so you can reuse them anywhere.",
   },
   {
     title: "3. EPHEMERAL IN-MEMORY FILE BUFFERS",
@@ -39,7 +39,7 @@ const PRIVACY_SECTIONS = [
   {
     title: "6. DATA DELETION, USER CONTROL & CONTACT",
     content:
-      "You can permanently delete any saved signature at any time using the delete button in the Sign PDF workspace, which immediately removes it from Cloud Firestore across all your devices. For privacy inquiries, bug reports, or account data deletion requests, contact us at burnster1826@gmail.com.",
+      "You can permanently delete any saved signature at any time using the delete button in the Sign Document workspace, which immediately removes it from Cloud Firestore across all your devices. For privacy inquiries, bug reports, or account data deletion requests, contact us at burnster1826@gmail.com.",
   },
 ];
 

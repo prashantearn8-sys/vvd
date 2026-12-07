@@ -691,38 +691,6 @@ function render2DCreativeLogo(view: RetroView, maskId: string) {
         </svg>
       );
 
-    case "passport_photo":
-      // Soft Lime Biometric Viewfinder Tile + Bold Sage Portrait Bust Tile
-      return (
-        <svg viewBox="0 0 40 40" fill="none" className={svgClass} aria-hidden="true">
-          <defs>
-            <mask id={maskId}>
-              <rect width="40" height="40" fill="white" />
-              <rect x="14.5" y="14.5" width="25" height="25" rx="7" fill="black" />
-            </mask>
-          </defs>
-          {/* Back Tile: Soft Lime with Biometric Reticle Brackets */}
-          <g mask={`url(#${maskId})`}>
-            <rect x="2.5" y="2.5" width="20.5" height="20.5" rx="5.5" fill="#ecfccb" />
-            <path
-              d="M7.5 13V9C7.5 8.2 8.2 7.5 9 7.5H13"
-              stroke="#4d7c0f"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-            />
-          </g>
-          {/* Front Tile: Bold Sage Green with Portrait Silhouette */}
-          <rect x="17" y="17" width="20.5" height="20.5" rx="5.5" fill="#84b84c" />
-          <circle cx="27.25" cy="24" r="3" fill="#ffffff" />
-          <path
-            d="M21.8 33.5C21.8 30.3 24.2 28.5 27.25 28.5C30.3 28.5 32.7 30.3 32.7 33.5"
-            stroke="#ffffff"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        </svg>
-      );
-
     case "watermark_remover":
     case "pdf_watermark_remover":
       // Soft Fuchsia Stamp Page + Bold Magenta Eraser Sparkle Tile

@@ -408,9 +408,9 @@ export default function PdfToWordView({
 
   const [file, setFile] = useState<File | null>(null);
   const [extractedPages, setExtractedPages] = useState<ExtractedPdfPage[]>([]);
-  const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [, setIsScanning] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);

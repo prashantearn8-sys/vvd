@@ -21,6 +21,7 @@ import { sanitizeFilename } from "../utils/sanitizer";
 import { useFileDrop } from "../context/FileDropContext";
 import { useToast } from "../context/ToastContext";
 import ModuleIconBadge from "./ModuleIconBadge";
+import BulkApplyAllBar from "./BulkApplyAllBar";
 import {
   AUDIO_FORMAT_OPTIONS,
   AudioOutputFormat,
@@ -55,13 +56,26 @@ export default function AudioExtractorView({
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
 
-  // Extraction parameters
-  const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>("wav_16");
-  const [sampleRate, setSampleRate] = useState<SampleRateOption>(48000);
-  const [channels, setChannels] = useState<ChannelOption>(2);
-  const [bitrateKbps, setBitrateKbps] = useState<number>(192);
-  const [gainPct, setGainPct] = useState<number>(100);
-  const [normalizePeak, setNormalizePeak] = useState<boolean>(false);
+  interface AudioExtractCfg {
+    outputFormat: AudioOutputFormat;
+    sampleRate: SampleRateOption;
+    channels: ChannelOption;
+    bitrateKbps: number;
+    gainPct: number;
+    normalizePeak: boolean;
+  }
+
+  const defaultCfg: AudioExtractCfg = {
+    outputFormat: "wav_16",
+    sampleRate: 48000,
+    channels: 2,
+    bitrateKbps: 192,
+    gainPct: 100,
+    normalizePeak: false,
+  };
+
+  // Extraction parameters per queued video
+  const [settingsList, setSettingsList] = useState<AudioExtractCfg[]>([]);
   const [extractStart, setExtractStart] = useState<number>(0);
   const [extractEnd, setExtractEnd] = useState<number>(0);
 
@@ -70,6 +84,61 @@ export default function AudioExtractorView({
   const waveformCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const activeFile = files[activeIndex] || null;
+  const activeCfg: AudioExtractCfg = settingsList[activeIndex] || defaultCfg;
+  const {
+    outputFormat,
+    sampleRate,
+    channels,
+    bitrateKbps,
+    gainPct,
+    normalizePeak,
+  } = activeCfg;
+
+  const updateActiveCfg = useCallback(
+    (patch: Partial<AudioExtractCfg>) => {
+      setSettingsList((prev) =>
+        prev.map((item, idx) =>
+          idx === activeIndex ? { ...item, ...patch } : item
+        )
+      );
+    },
+    [activeIndex]
+  );
+
+  const setOutputFormat = (val: AudioOutputFormat) =>
+    updateActiveCfg({ outputFormat: val });
+  const setSampleRate = (val: SampleRateOption) =>
+    updateActiveCfg({ sampleRate: val });
+  const setChannels = (val: ChannelOption) =>
+    updateActiveCfg({ channels: val });
+  const setBitrateKbps = (val: number) =>
+    updateActiveCfg({ bitrateKbps: val });
+  const setGainPct = (val: number) => updateActiveCfg({ gainPct: val });
+  const setNormalizePeak = (val: boolean) =>
+    updateActiveCfg({ normalizePeak: val });
+
+  const handleApplyToAll = () => {
+    setSettingsList((prev) => prev.map(() => ({ ...activeCfg })));
+    const fmtMeta =
+      AUDIO_FORMAT_OPTIONS.find((f) => f.id === activeCfg.outputFormat) ||
+      AUDIO_FORMAT_OPTIONS[0];
+    showToast(
+      `Applied extraction settings (${fmtMeta.label}, ${activeCfg.gainPct}% gain) to all ${files.length} videos.`,
+      "success"
+    );
+  };
+
+  const allSynced =
+    settingsList.length <= 1 ||
+    settingsList.every(
+      (s) =>
+        s.outputFormat === activeCfg.outputFormat &&
+        s.sampleRate === activeCfg.sampleRate &&
+        s.channels === activeCfg.channels &&
+        s.bitrateKbps === activeCfg.bitrateKbps &&
+        s.gainPct === activeCfg.gainPct &&
+        s.normalizePeak === activeCfg.normalizePeak
+    );
 
   const loadVideoForExtraction = useCallback(
     async (selected: File) => {
@@ -90,8 +159,6 @@ export default function AudioExtractorView({
           setAudioBuffer(decoded);
           setExtractStart(0);
           setExtractEnd(Number(decoded.duration.toFixed(2)));
-          setSampleRate(decoded.sampleRate === 48000 ? 48000 : 44100);
-          setChannels(decoded.numberOfChannels >= 2 ? 2 : 1);
         } finally {
           await ctx.close().catch(() => {});
         }
@@ -128,6 +195,10 @@ export default function AudioExtractorView({
           loadVideoForExtraction(next[0]);
         }
         return next;
+      });
+      setSettingsList((prev) => {
+        const base = prev.length > 0 ? prev[0] : defaultCfg;
+        return [...prev, ...valid.map(() => ({ ...base }))];
       });
     },
     [loadVideoForExtraction, showToast]
@@ -244,10 +315,12 @@ export default function AudioExtractorView({
       }
       return next;
     });
+    setSettingsList((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const extractSingleVideoAudio = async (
     targetFile: File,
+    cfg: AudioExtractCfg,
     preDecodedBuffer: AudioBuffer | null,
     useRange: boolean
   ): Promise<BulkOutputItem> => {
@@ -272,18 +345,18 @@ export default function AudioExtractorView({
         )
       : srcBuffer.duration;
     const clipDuration = endSec - startSec;
-    const totalFrames = Math.max(1, Math.ceil(clipDuration * sampleRate));
+    const totalFrames = Math.max(1, Math.ceil(clipDuration * cfg.sampleRate));
 
     const offlineCtx = new OfflineAudioContext(
-      channels,
+      cfg.channels,
       totalFrames,
-      sampleRate
+      cfg.sampleRate
     );
     const source = offlineCtx.createBufferSource();
     source.buffer = srcBuffer;
 
     const gainNode = offlineCtx.createGain();
-    gainNode.gain.setValueAtTime(Math.max(0.05, gainPct / 100), 0);
+    gainNode.gain.setValueAtTime(Math.max(0.05, cfg.gainPct / 100), 0);
 
     source.connect(gainNode);
     gainNode.connect(offlineCtx.destination);
@@ -291,7 +364,7 @@ export default function AudioExtractorView({
 
     const rendered = await offlineCtx.startRendering();
 
-    if (normalizePeak) {
+    if (cfg.normalizePeak) {
       let peak = 0;
       for (let ch = 0; ch < rendered.numberOfChannels; ch++) {
         const chData = rendered.getChannelData(ch);
@@ -312,23 +385,23 @@ export default function AudioExtractorView({
     }
 
     const fmtMeta =
-      AUDIO_FORMAT_OPTIONS.find((f) => f.id === outputFormat) ||
+      AUDIO_FORMAT_OPTIONS.find((f) => f.id === cfg.outputFormat) ||
       AUDIO_FORMAT_OPTIONS[0];
     let outBlob: Blob;
     let outExt = fmtMeta.ext;
     let outMime = fmtMeta.mime;
 
-    if (outputFormat === "wav_16") {
+    if (cfg.outputFormat === "wav_16") {
       outBlob = encodeWavFromAudioBuffer(rendered, 16);
-    } else if (outputFormat === "wav_24") {
+    } else if (cfg.outputFormat === "wav_24") {
       outBlob = encodeWavFromAudioBuffer(rendered, 24);
-    } else if (outputFormat === "wav_8") {
+    } else if (cfg.outputFormat === "wav_8") {
       outBlob = encodeWavFromAudioBuffer(rendered, 8);
     } else {
       const encoded = await encodeCompressedAudioStream(
         rendered,
         fmtMeta.mime,
-        bitrateKbps,
+        cfg.bitrateKbps,
         setProgress
       );
       outBlob = encoded.blob;
@@ -369,6 +442,7 @@ export default function AudioExtractorView({
       if (files.length === 1) {
         const item = await extractSingleVideoAudio(
           files[0],
+          activeCfg,
           audioBuffer,
           true
         );
@@ -387,8 +461,10 @@ export default function AudioExtractorView({
         const bulkItems: BulkOutputItem[] = [];
         for (let i = 0; i < files.length; i++) {
           setProgress(Math.round(((i + 0.3) / files.length) * 90));
+          const itemCfg = settingsList[i] || activeCfg;
           const item = await extractSingleVideoAudio(
             files[i],
+            itemCfg,
             i === activeIndex ? audioBuffer : null,
             false
           );
@@ -404,7 +480,7 @@ export default function AudioExtractorView({
           format: "application/zip",
           originalName: `${files.length} Video Files`,
           originalSize: files.reduce((acc, f) => acc + f.size, 0),
-          statusNote: `Bulk Extracted ${files.length} Audio Tracks (${fmtMeta.label})`,
+          statusNote: `Bulk Extracted ${files.length} Audio Tracks`,
           bulkItems,
         });
       }
@@ -734,6 +810,18 @@ export default function AudioExtractorView({
                   EXTRACTED AUDIO FORMAT
                 </h2>
               </div>
+
+              <BulkApplyAllBar
+                fileCount={files.length}
+                activeIndex={activeIndex}
+                unitLabel="videos"
+                onApplyToAll={handleApplyToAll}
+                settingSummary={`${(
+                  AUDIO_FORMAT_OPTIONS.find((f) => f.id === outputFormat) ||
+                  AUDIO_FORMAT_OPTIONS[0]
+                ).ext.toUpperCase()} · ${gainPct}%`}
+                allSynced={allSynced}
+              />
 
               <div className="grid grid-cols-1 gap-2">
                 {AUDIO_FORMAT_OPTIONS.map((fmt) => {

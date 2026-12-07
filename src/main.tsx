@@ -11,8 +11,21 @@ import App from './App.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import './index.css';
 
-// Register auto-updating PWA service worker for offline support & installability
-registerSW({ immediate: true });
+// Register PWA service worker only in production builds; in dev mode clean up any stale dev-sw.js
+if (import.meta.env.PROD) {
+  registerSW({
+    immediate: true,
+    onNeedReload() {
+      // Allow updated SW to take control cleanly on next navigation
+    },
+  });
+} else if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then((registrations) => {
+    for (const reg of registrations) {
+      void reg.unregister();
+    }
+  }).catch(() => {});
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

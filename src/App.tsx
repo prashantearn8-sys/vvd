@@ -11,7 +11,6 @@ import GlobalDropOverlay from "./components/GlobalDropOverlay";
 import PasswordModal from "./components/PasswordModal";
 import Helmet from "./components/Helmet";
 import OfflineIndicator from "./components/OfflineIndicator";
-import BrandLogo from "./components/BrandLogo";
 import PWAInstallButton from "./components/PWAInstallButton";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
@@ -46,7 +45,6 @@ const PdfToPptView = React.lazy(() => import("./components/PdfToPptView"));
 const LockPdfView = React.lazy(() => import("./components/LockPdfView"));
 const UnlockPdfView = React.lazy(() => import("./components/UnlockPdfView"));
 const SignPdfView = React.lazy(() => import("./components/SignPdfView"));
-const PassportPhotoView = React.lazy(() => import("./components/PassportPhotoView"));
 const RotateFlipImageView = React.lazy(() => import("./components/RotateFlipImageView"));
 const AudioConverterView = React.lazy(() => import("./components/AudioConverterView"));
 const AudioExtractorView = React.lazy(() => import("./components/AudioExtractorView"));
@@ -146,26 +144,90 @@ export default function App() {
     }
   };
 
+  const historyStackRef = useRef<Array<{ view: RetroView; preset?: string }>>([
+    { view: currentView, preset: activeToolPreset },
+  ]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.history.replaceState(
+        { view: currentView, preset: activeToolPreset },
+        "",
+        window.location.pathname
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleSelectView = useCallback(
-    (view: RetroView, preserveRoutedFiles = false, preset?: string, customPath?: string) => {
+    (
+      view: RetroView,
+      preserveRoutedFiles = false,
+      preset?: string,
+      customPath?: string,
+      replaceHistory = false
+    ) => {
       if (!preserveRoutedFiles) {
         setRoutedFiles(null);
       }
+      const nextPreset = preset || (customPath ? resolvePresetFromPath(customPath) : undefined);
       setCurrentView(view);
-      setActiveToolPreset(preset || (customPath ? resolvePresetFromPath(customPath) : undefined));
+      setActiveToolPreset(nextPreset);
 
       if (typeof window !== "undefined") {
-        if (!view.endsWith("_download") && view !== "not_found") {
-          const targetPath = customPath || VIEW_TO_PATH[view] || "/";
+        const isDownloadView = view.endsWith("_download");
+        const targetPath =
+          isDownloadView || view === "not_found"
+            ? window.location.pathname
+            : customPath || VIEW_TO_PATH[view] || "/";
+
+        if (!isDownloadView && view !== "not_found") {
           setPresetTargetKB(getPresetKBFromPath(targetPath));
-          if (window.location.pathname !== targetPath) {
-            window.history.pushState({ view, preset }, "", targetPath);
-          }
         }
+
+        const statePayload = { view, preset: nextPreset };
+        const top = historyStackRef.current[historyStackRef.current.length - 1];
+
+        if (replaceHistory) {
+          window.history.replaceState(statePayload, "", targetPath);
+          if (historyStackRef.current.length > 0) {
+            historyStackRef.current[historyStackRef.current.length - 1] = statePayload;
+          } else {
+            historyStackRef.current.push(statePayload);
+          }
+        } else if (
+          !top ||
+          top.view !== view ||
+          top.preset !== nextPreset ||
+          window.location.pathname !== targetPath
+        ) {
+          window.history.pushState(statePayload, "", targetPath);
+          historyStackRef.current.push(statePayload);
+        }
+
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
     []
+  );
+
+  const handleGoBack = useCallback(
+    (fallbackView: RetroView = "home") => {
+      if (typeof window !== "undefined" && historyStackRef.current.length > 1) {
+        const prevEntry = historyStackRef.current[historyStackRef.current.length - 2];
+        // If we're leaving a download view, ensure we return to the source tool (fallbackView)
+        if (currentView.endsWith("_download") && prevEntry.view === fallbackView) {
+          window.history.back();
+          return;
+        }
+        if (!currentView.endsWith("_download")) {
+          window.history.back();
+          return;
+        }
+      }
+      handleSelectView(fallbackView, currentView.endsWith("_download"), undefined, undefined, true);
+    },
+    [currentView, handleSelectView]
   );
 
   const handleRouteWithFiles = useCallback(
@@ -177,12 +239,29 @@ export default function App() {
   );
 
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       const path = normalizePathname(window.location.pathname);
       setPresetTargetKB(getPresetKBFromPath(path));
-      setActiveToolPreset(resolvePresetFromPath(path));
-      const mapped = PATH_TO_VIEW[path];
-      setCurrentView(mapped || "not_found");
+
+      const stateView = event.state?.view as RetroView | undefined;
+      const statePreset = event.state?.preset as string | undefined;
+
+      const resolvedView: RetroView = stateView || PATH_TO_VIEW[path] || "not_found";
+      const resolvedPreset = statePreset ?? resolvePresetFromPath(path);
+
+      if (historyStackRef.current.length > 1) {
+        const prev = historyStackRef.current[historyStackRef.current.length - 2];
+        if (prev.view === resolvedView) {
+          historyStackRef.current.pop();
+        } else {
+          historyStackRef.current.push({ view: resolvedView, preset: resolvedPreset });
+        }
+      } else {
+        historyStackRef.current = [{ view: resolvedView, preset: resolvedPreset }];
+      }
+
+      setActiveToolPreset(resolvedPreset);
+      setCurrentView(resolvedView);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -198,8 +277,8 @@ export default function App() {
     <DownloadDeskView
       toolKey={toolKey}
       sourceView={sourceView}
-      onAnotherFile={() => handleSelectView(sourceView)}
-      onBack={() => handleSelectView("home")}
+      onAnotherFile={() => handleSelectView(sourceView, false, undefined, undefined, true)}
+      onBack={() => handleGoBack(sourceView)}
       onBuyMeCoffee={() => handleSelectView("coffee")}
     />
   );
@@ -466,15 +545,6 @@ export default function App() {
                   {currentView === "sign_pdf_download" &&
                     renderDownloadView("sign_pdf", "sign_pdf")}
 
-                  {currentView === "passport_photo" && (
-                    <PassportPhotoView
-                      onSuccess={() => handleSelectView("passport_photo_download")}
-                      initialFile={routedFiles?.[0] || null}
-                    />
-                  )}
-                  {currentView === "passport_photo_download" &&
-                    renderDownloadView("passport_photo", "passport_photo")}
-
                   {currentView === "rotate_flip_img" && (
                     <RotateFlipImageView
                       onSuccess={() => handleSelectView("rotate_flip_img_download")}
@@ -567,15 +637,15 @@ export default function App() {
                     renderDownloadView("image_to_video", "image_to_video")}
 
                   {currentView === "coffee" && (
-                    <BuyMeCoffeeView onBack={() => handleSelectView("home")} />
+                    <BuyMeCoffeeView onBack={() => handleGoBack("home")} />
                   )}
 
                   {currentView === "privacy" && (
-                    <PrivacyView onBack={() => handleSelectView("home")} />
+                    <PrivacyView onBack={() => handleGoBack("home")} />
                   )}
 
                   {currentView === "terms" && (
-                    <TermsView onBack={() => handleSelectView("home")} />
+                    <TermsView onBack={() => handleGoBack("home")} />
                   )}
 
                   {currentView === "not_found" && (
@@ -593,11 +663,9 @@ export default function App() {
               >
                 <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] font-mono text-zinc-400 select-none">
                   <div className="flex items-center gap-2">
-                    <BrandLogo size={20} className="w-5 h-5" />
                     <span>MONO-TRANSCODER // YOUR DOCUMENTS &amp; PHOTOS NEVER LEAVE YOUR DEVICE</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-4">
-                    <PWAInstallButton variant="footer-link" />
                     <button
                       type="button"
                       id="footer-contact-button"
@@ -647,6 +715,7 @@ export default function App() {
                     >
                       Buy Me a Coffee
                     </a>
+                    <PWAInstallButton variant="footer-link" />
                   </div>
                 </div>
               </footer>

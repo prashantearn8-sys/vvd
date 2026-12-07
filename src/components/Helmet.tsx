@@ -356,28 +356,16 @@ export const ROUTE_METADATA: Record<string, RouteMetadata> = {
       'Download a clean, unlocked PDF copy.'
     ]
   },
-  '/sign-pdf': {
-    title: 'Sign PDF Online Free — Stamp Visual Signatures Privately | MONO-TRANSCODER',
-    description: 'Draw, type, or upload a visual signature image and stamp it onto any PDF page locally in your browser. Note: Applies a visual signature appearance, not a cryptographic PKI signature.',
-    keywords: 'sign pdf online, electronic signature pdf, stamp signature on pdf, draw signature on pdf free',
-    heading: 'Sign PDF (Visual Signature Stamp)',
-    intro: 'Draw with a mouse or touchscreen, type with self-hosted calligraphy fonts, or upload an ink signature image and position it on any PDF page. Note: This tool stamps a visual signature image onto the PDF—it does not apply a cryptographic digital certificate (PKI/X.509).',
+  '/sign-document': {
+    title: 'Sign Document Online Free — Sign PDFs & Images Privately | MONO-TRANSCODER',
+    description: 'Draw, type, or upload a visual signature and stamp it onto any PDF or image (JPG, PNG, WEBP) locally in your browser. Note: Applies a visual signature appearance, not a cryptographic PKI signature.',
+    keywords: 'sign document online, sign pdf online, sign image online, electronic signature pdf, stamp signature on photo',
+    heading: 'Sign Document (PDF & Images)',
+    intro: 'Draw with a mouse or touchscreen, type with self-hosted calligraphy fonts, or upload an ink signature image and position it on any PDF page or image file. Note: This tool stamps a visual signature—it does not apply a cryptographic digital certificate (PKI/X.509).',
     steps: [
-      'Open your PDF and navigate to the page that needs a signature.',
-      'Draw, type, or upload your signature and drag it into position.',
-      'Export your flattened, visually signed PDF locally.'
-    ]
-  },
-  '/passport-photo': {
-    title: 'Passport Photo Maker Online Free — US, UK, India, EU Sizes | MONO-TRANSCODER',
-    description: 'Crop biometric passport, visa, and ID photos (2x2 inch, 35x45mm) with printable 4x6 sheets locally in your browser. Your portrait photos never leave your device.',
-    keywords: 'passport photo maker, 2x2 photo maker free, 35x45mm passport photo, visa photo cropper, printable passport photo sheet',
-    heading: 'Passport & ID Photo Maker',
-    intro: 'Crop biometric ID and visa photos to official dimensions (US 2×2", UK/EU/India 35×45mm, China 33×48mm, Canada 50×70mm) and generate printable 4×6" sheets locally. Note: Background removal uses colour-cluster flood fill + manual brush touch-up; many issuing authorities reject digitally altered photos or suit overlays.',
-    steps: [
-      'Select a well-lit portrait photo taken against a plain wall.',
-      'Choose your country size preset and align your face to the biometric guide.',
-      'Download a single photo or a printable 4×6" multi-photo sheet.'
+      'Open your PDF or image file (JPG, PNG, WEBP) in the workspace.',
+      'Draw, type, or upload your signature and drag, resize, or rotate it into position.',
+      'Export your signed PDF or image locally in full quality.'
     ]
   },
   '/audio-converter': {

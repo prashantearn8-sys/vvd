@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { ImageFormat } from "../types";
 import {
-  formatBytes,
   normalizeSupportedEncodeFormat,
   yieldFrame,
 } from "../utils/imageProcessor";
@@ -30,6 +29,7 @@ import { useToast } from "../context/ToastContext";
 import { useFileDrop } from "../context/FileDropContext";
 import ModuleIconBadge from "./ModuleIconBadge";
 import BulkImageQueueDock from "./BulkImageQueueDock";
+import BulkApplyAllBar from "./BulkApplyAllBar";
 
 interface RotateFlipImageViewProps {
   onSuccess: () => void;
@@ -39,6 +39,16 @@ interface RotateFlipImageViewProps {
 }
 
 type AspectCrop = "original" | "1:1" | "16:9" | "4:3" | "9:16";
+type OutputFmtOption = "SAME" | "JPG" | "PNG" | "WEBP";
+
+interface TransformSettings {
+  rotation: number;
+  fineAngle: number;
+  flipH: boolean;
+  flipV: boolean;
+  aspectCrop: AspectCrop;
+  outputFmt: OutputFmtOption;
+}
 
 function extFromMime(mime: string): string {
   if (mime.includes("png")) return "png";
@@ -56,19 +66,22 @@ export default function RotateFlipImageView({
   const { showToast } = useToast();
   const { registerDropHandler } = useFileDrop();
 
+  const defaultSettings = useCallback(
+    (): TransformSettings => ({
+      rotation: initialPreset === "rotate" ? 90 : 0,
+      fineAngle: 0,
+      flipH: initialPreset === "flip",
+      flipV: false,
+      aspectCrop: "original",
+      outputFmt: "SAME",
+    }),
+    [initialPreset]
+  );
+
   const [files, setFiles] = useState<File[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [previewUrl, setPreviewUrl] = useState<string>("");
-  const [rotation, setRotation] = useState<number>(
-    initialPreset === "rotate" ? 90 : 0
-  );
-  const [fineAngle, setFineAngle] = useState<number>(0);
-  const [flipH, setFlipH] = useState<boolean>(initialPreset === "flip");
-  const [flipV, setFlipV] = useState<boolean>(false);
-  const [aspectCrop, setAspectCrop] = useState<AspectCrop>("original");
-  const [outputFmt, setOutputFmt] = useState<"SAME" | "JPG" | "PNG" | "WEBP">(
-    "SAME"
-  );
+  const [settingsList, setSettingsList] = useState<TransformSettings[]>([]);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progressText, setProgressText] = useState<string>("PROCESSING...");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
@@ -78,12 +91,76 @@ export default function RotateFlipImageView({
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const file = files[activeIndex] || null;
+  const activeSettings: TransformSettings =
+    settingsList[activeIndex] || defaultSettings();
+  const { rotation, fineAngle, flipH, flipV, aspectCrop, outputFmt } =
+    activeSettings;
+
+  const updateActiveSettings = useCallback(
+    (
+      updater:
+        | Partial<TransformSettings>
+        | ((prev: TransformSettings) => TransformSettings)
+    ) => {
+      setSettingsList((prev) =>
+        prev.map((item, idx) => {
+          if (idx !== activeIndex) return item;
+          return typeof updater === "function"
+            ? updater(item)
+            : { ...item, ...updater };
+        })
+      );
+    },
+    [activeIndex]
+  );
+
+  const setRotation = (val: number | ((r: number) => number)) =>
+    updateActiveSettings((curr) => ({
+      ...curr,
+      rotation: typeof val === "function" ? val(curr.rotation) : val,
+    }));
+  const setFineAngle = (val: number) =>
+    updateActiveSettings({ fineAngle: val });
+  const setFlipH = (val: boolean | ((v: boolean) => boolean)) =>
+    updateActiveSettings((curr) => ({
+      ...curr,
+      flipH: typeof val === "function" ? val(curr.flipH) : val,
+    }));
+  const setFlipV = (val: boolean | ((v: boolean) => boolean)) =>
+    updateActiveSettings((curr) => ({
+      ...curr,
+      flipV: typeof val === "function" ? val(curr.flipV) : val,
+    }));
+  const setAspectCrop = (val: AspectCrop) =>
+    updateActiveSettings({ aspectCrop: val });
+  const setOutputFmt = (val: OutputFmtOption) =>
+    updateActiveSettings({ outputFmt: val });
+
+  const handleApplyToAll = () => {
+    setSettingsList((prev) => prev.map(() => ({ ...activeSettings })));
+    showToast(
+      `Applied transform settings to all ${files.length} images.`,
+      "success"
+    );
+  };
+
+  const allSynced =
+    settingsList.length <= 1 ||
+    settingsList.every(
+      (s) =>
+        s.rotation === activeSettings.rotation &&
+        s.fineAngle === activeSettings.fineAngle &&
+        s.flipH === activeSettings.flipH &&
+        s.flipV === activeSettings.flipV &&
+        s.aspectCrop === activeSettings.aspectCrop &&
+        s.outputFmt === activeSettings.outputFmt
+    );
 
   useEffect(() => {
     if (initialPreset === "flip") {
-      setFlipH(true);
+      setSettingsList((prev) => prev.map((s) => ({ ...s, flipH: true })));
     } else if (initialPreset === "rotate") {
-      setRotation(90);
+      setSettingsList((prev) => prev.map((s) => ({ ...s, rotation: 90 })));
     }
   }, [initialPreset]);
 
@@ -128,8 +205,12 @@ export default function RotateFlipImageView({
         }
         return next;
       });
+      setSettingsList((prev) => {
+        const base = prev.length > 0 ? prev[0] : defaultSettings();
+        return [...prev, ...valid.map(() => ({ ...base }))];
+      });
     },
-    [showToast, setPreviewForFile]
+    [showToast, setPreviewForFile, defaultSettings]
   );
 
   useEffect(() => {
@@ -182,6 +263,7 @@ export default function RotateFlipImageView({
       }
       return next;
     });
+    setSettingsList((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const reorderQueueItem = (fromIdx: number, toIdx: number) => {
@@ -194,6 +276,13 @@ export default function RotateFlipImageView({
       setPreviewForFile(next[toIdx]);
       return next;
     });
+    setSettingsList((prev) => {
+      if (toIdx < 0 || toIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
   };
 
   const handleReset = () => {
@@ -202,6 +291,7 @@ export default function RotateFlipImageView({
       previewUrlRef.current = "";
     }
     setFiles([]);
+    setSettingsList([]);
     setActiveIndex(0);
     setPreviewUrl("");
     setIsProcessing(false);
@@ -209,7 +299,8 @@ export default function RotateFlipImageView({
 
   const renderTransformedToCanvas = (
     img: HTMLImageElement,
-    canvas: HTMLCanvasElement
+    canvas: HTMLCanvasElement,
+    cfg: TransformSettings
   ) => {
     const srcW = img.naturalWidth || img.width;
     const srcH = img.naturalHeight || img.height;
@@ -219,14 +310,14 @@ export default function RotateFlipImageView({
     let sy = 0;
     let sw = srcW;
     let sh = srcH;
-    if (aspectCrop !== "original") {
+    if (cfg.aspectCrop !== "original") {
       const ratioMap: Record<Exclude<AspectCrop, "original">, number> = {
         "1:1": 1,
         "16:9": 16 / 9,
         "4:3": 4 / 3,
         "9:16": 9 / 16,
       };
-      const targetR = ratioMap[aspectCrop];
+      const targetR = ratioMap[cfg.aspectCrop];
       const currR = srcW / srcH;
       if (currR > targetR) {
         sw = Math.round(srcH * targetR);
@@ -237,7 +328,7 @@ export default function RotateFlipImageView({
       sy = Math.round((srcH - sh) / 2);
     }
 
-    const normRot = ((rotation % 360) + 360) % 360;
+    const normRot = ((cfg.rotation % 360) + 360) % 360;
     const swapDims = normRot === 90 || normRot === 270;
     const outW = swapDims ? sh : sw;
     const outH = swapDims ? sw : sh;
@@ -251,9 +342,9 @@ export default function RotateFlipImageView({
     ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, outW, outH);
     ctx.translate(outW / 2, outH / 2);
-    const totalDeg = normRot + fineAngle;
+    const totalDeg = normRot + cfg.fineAngle;
     ctx.rotate((totalDeg * Math.PI) / 180);
-    ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    ctx.scale(cfg.flipH ? -1 : 1, cfg.flipV ? -1 : 1);
     ctx.drawImage(img, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
     ctx.restore();
   };
@@ -265,7 +356,7 @@ export default function RotateFlipImageView({
     const img = new Image();
     img.onload = () => {
       if (!cancelled && liveCanvasRef.current) {
-        renderTransformedToCanvas(img, liveCanvasRef.current);
+        renderTransformedToCanvas(img, liveCanvasRef.current, activeSettings);
       }
     };
     img.src = previewUrl;
@@ -275,7 +366,8 @@ export default function RotateFlipImageView({
   }, [previewUrl, rotation, fineAngle, flipH, flipV, aspectCrop]);
 
   const transformSingleFile = async (
-    targetFile: File
+    targetFile: File,
+    cfg: TransformSettings
   ): Promise<{ blob: Blob; mime: ImageFormat; previewDataUrl: string }> => {
     const url = URL.createObjectURL(targetFile);
     try {
@@ -286,14 +378,14 @@ export default function RotateFlipImageView({
         el.src = url;
       });
       const canvas = document.createElement("canvas");
-      renderTransformedToCanvas(img, canvas);
+      renderTransformedToCanvas(img, canvas, cfg);
 
       const mime: ImageFormat =
-        outputFmt === "PNG"
+        cfg.outputFmt === "PNG"
           ? "image/png"
-          : outputFmt === "WEBP"
+          : cfg.outputFmt === "WEBP"
           ? "image/webp"
-          : outputFmt === "JPG"
+          : cfg.outputFmt === "JPG"
           ? "image/jpeg"
           : normalizeSupportedEncodeFormat(targetFile.type);
 
@@ -320,7 +412,10 @@ export default function RotateFlipImageView({
 
       if (files.length === 1) {
         const singleFile = files[0];
-        const { blob, mime, previewDataUrl } = await transformSingleFile(singleFile);
+        const { blob, mime, previewDataUrl } = await transformSingleFile(
+          singleFile,
+          activeSettings
+        );
         const cleanName = sanitizeFilename(
           singleFile.name.replace(/\.[^/.]+$/, "")
         );
@@ -347,10 +442,14 @@ export default function RotateFlipImageView({
 
         for (let i = 0; i < files.length; i++) {
           const f = files[i];
+          const itemCfg = settingsList[i] || activeSettings;
           totalOrigBytes += f.size;
           setProgressText(`TRANSFORMING ${i + 1} / ${files.length}...`);
           await yieldFrame();
-          const { blob, mime, previewDataUrl } = await transformSingleFile(f);
+          const { blob, mime, previewDataUrl } = await transformSingleFile(
+            f,
+            itemCfg
+          );
           if (previews.length < 8) previews.push(previewDataUrl);
           const cleanName = sanitizeFilename(f.name.replace(/\.[^/.]+$/, ""));
           const ext = extFromMime(mime);
@@ -545,6 +644,16 @@ export default function RotateFlipImageView({
               {/* Transform Controls */}
               <div className="lg:col-span-6 bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-5 flex flex-col justify-between">
                 <div className="space-y-5">
+                  <BulkApplyAllBar
+                    fileCount={files.length}
+                    activeIndex={activeIndex}
+                    unitLabel="images"
+                    onApplyToAll={handleApplyToAll}
+                    settingSummary={`${rotation + fineAngle}°${flipH ? " · H" : ""}${
+                      flipV ? " · V" : ""
+                    }`}
+                    allSynced={allSynced}
+                  />
                   <div>
                     <label className="text-xs font-mono font-bold uppercase text-zinc-400 block mb-2">
                       1. ROTATE IMAGE (90° STEPS)

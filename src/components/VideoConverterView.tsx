@@ -9,7 +9,6 @@ import {
   Scissors,
   Sliders,
   Zap,
-  RotateCcw,
   Volume2,
   VolumeX,
   Camera,
@@ -27,6 +26,12 @@ import { sanitizeFilename } from "../utils/sanitizer";
 import { useFileDrop } from "../context/FileDropContext";
 import { useToast } from "../context/ToastContext";
 import ModuleIconBadge from "./ModuleIconBadge";
+import BulkApplyAllBar from "./BulkApplyAllBar";
+import {
+  waitForVideoReady,
+  seekVideoSafely,
+  createSafeMediaRecorder,
+} from "../utils/videoExportHelper";
 
 interface VideoConverterViewProps {
   onSuccess: () => void;
@@ -36,6 +41,22 @@ interface VideoConverterViewProps {
 
 type VideoOutputFormat = "mp4" | "webm" | "gif";
 type ResolutionPreset = "original" | "1080" | "720" | "480" | "360";
+
+interface VideoConvertSettings {
+  outputFormat: VideoOutputFormat;
+  resolution: ResolutionPreset;
+  fps: number;
+  bitrateMbps: number;
+  muteAudio: boolean;
+}
+
+const DEFAULT_VIDEO_CONVERT_SETTINGS: VideoConvertSettings = {
+  outputFormat: "mp4",
+  resolution: "720",
+  fps: 24,
+  bitrateMbps: 2.5,
+  muteAudio: false,
+};
 
 interface VideoFormatOption {
   id: VideoOutputFormat;
@@ -235,6 +256,7 @@ export default function VideoConverterView({
   const { showToast } = useToast();
 
   const [files, setFiles] = useState<File[]>([]);
+  const [settingsList, setSettingsList] = useState<VideoConvertSettings[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [videoUrl, setVideoUrl] = useState<string>("");
   const [videoMeta, setVideoMeta] = useState<{
@@ -247,11 +269,6 @@ export default function VideoConverterView({
   const [loopPreview, setLoopPreview] = useState<boolean>(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
 
-  const [outputFormat, setOutputFormat] = useState<VideoOutputFormat>("mp4");
-  const [resolution, setResolution] = useState<ResolutionPreset>("720");
-  const [fps, setFps] = useState<number>(24);
-  const [bitrateMbps, setBitrateMbps] = useState<number>(2.5);
-  const [muteAudio, setMuteAudio] = useState<boolean>(false);
   const [trimStart, setTrimStart] = useState<number>(0);
   const [trimEnd, setTrimEnd] = useState<number>(0);
 
@@ -263,6 +280,52 @@ export default function VideoConverterView({
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
 
   const activeFile = files[activeIndex] || null;
+  const activeSettings =
+    settingsList[activeIndex] || DEFAULT_VIDEO_CONVERT_SETTINGS;
+  const { outputFormat, resolution, fps, bitrateMbps, muteAudio } =
+    activeSettings;
+
+  const updateActiveSetting = (patch: Partial<VideoConvertSettings>) => {
+    setSettingsList((prev) => {
+      const next = [...prev];
+      const base = next[activeIndex] || { ...DEFAULT_VIDEO_CONVERT_SETTINGS };
+      next[activeIndex] = { ...base, ...patch };
+      return next;
+    });
+  };
+
+  const setOutputFormat = (v: VideoOutputFormat) =>
+    updateActiveSetting({ outputFormat: v });
+  const setResolution = (v: ResolutionPreset) =>
+    updateActiveSetting({ resolution: v });
+  const setFps = (v: number) => updateActiveSetting({ fps: v });
+  const setBitrateMbps = (v: number) => updateActiveSetting({ bitrateMbps: v });
+  const setMuteAudio = (v: boolean | ((prev: boolean) => boolean)) => {
+    const nextVal = typeof v === "function" ? v(muteAudio) : v;
+    updateActiveSetting({ muteAudio: nextVal });
+  };
+
+  const handleApplyToAll = () => {
+    const template = { ...activeSettings };
+    setSettingsList(files.map(() => ({ ...template })));
+    showToast(
+      `Applied ${template.outputFormat.toUpperCase()} (${
+        template.resolution === "original" ? "Original" : `${template.resolution}p`
+      } • ${template.fps} FPS) to all ${files.length} videos.`,
+      "success"
+    );
+  };
+
+  const allSettingsSynced =
+    settingsList.length <= 1 ||
+    settingsList.every(
+      (s) =>
+        s.outputFormat === activeSettings.outputFormat &&
+        s.resolution === activeSettings.resolution &&
+        s.fps === activeSettings.fps &&
+        s.bitrateMbps === activeSettings.bitrateMbps &&
+        s.muteAudio === activeSettings.muteAudio
+    );
 
   const loadVideoPreview = useCallback(
     (selected: File) => {
@@ -297,8 +360,14 @@ export default function VideoConverterView({
         }
         return next;
       });
+      setSettingsList((prev) => [
+        ...prev,
+        ...valid.map(() => ({
+          ...(prev[activeIndex] || DEFAULT_VIDEO_CONVERT_SETTINGS),
+        })),
+      ]);
     },
-    [loadVideoPreview, showToast]
+    [loadVideoPreview, showToast, activeIndex]
   );
 
   useEffect(() => {
@@ -346,6 +415,7 @@ export default function VideoConverterView({
       }
       return next;
     });
+    setSettingsList((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const togglePlay = () => {
@@ -428,8 +498,17 @@ export default function VideoConverterView({
   const transcodeSingleVideoFile = async (
     targetFile: File,
     useTrimRange: boolean,
+    itemSettings: VideoConvertSettings,
     onSubProgress: (pct: number) => void
   ): Promise<BulkOutputItem> => {
+    const {
+      outputFormat: fmt,
+      resolution: resPreset,
+      fps: targetFps,
+      bitrateMbps: targetBitrate,
+      muteAudio: targetMute,
+    } = itemSettings;
+
     const baseName = sanitizeFilename(
       targetFile.name.replace(/\.[^/.]+$/, "") || "video"
     );
@@ -440,14 +519,15 @@ export default function VideoConverterView({
       probe.src = tempUrl;
       probe.muted = true;
       probe.playsInline = true;
-      await new Promise<void>((res, rej) => {
-        probe.onloadedmetadata = () => res();
-        probe.onerror = () => rej(new Error(`Failed to load ${targetFile.name}`));
-      });
+      probe.preload = "auto";
+      await waitForVideoReady(probe);
 
       const srcW = probe.videoWidth || 1280;
       const srcH = probe.videoHeight || 720;
-      const fileDur = Number.isFinite(probe.duration) ? probe.duration : 10;
+      const fileDur =
+        Number.isFinite(probe.duration) && probe.duration > 0
+          ? probe.duration
+          : 10;
 
       const startSec = useTrimRange
         ? Math.max(0, Math.min(trimStart, fileDur - 0.1))
@@ -457,14 +537,14 @@ export default function VideoConverterView({
         : fileDur;
       const clipDuration = endSec - startSec;
 
-      if (outputFormat === "gif") {
-        const gifFps = Math.min(15, fps);
+      if (fmt === "gif") {
+        const gifFps = Math.min(15, targetFps);
         const maxGifDuration = Math.min(clipDuration, 12);
         const totalFrames = Math.max(2, Math.round(maxGifDuration * gifFps));
         const { width, height } = computeTargetDimensions(
           srcW,
           srcH,
-          resolution === "original" || resolution === "1080" ? "480" : resolution
+          resPreset === "original" || resPreset === "1080" ? "480" : resPreset
         );
 
         const canvas = document.createElement("canvas");
@@ -476,14 +556,7 @@ export default function VideoConverterView({
 
         for (let i = 0; i < totalFrames; i++) {
           const t = startSec + i / gifFps;
-          probe.currentTime = Math.min(fileDur, t);
-          await new Promise<void>((res) => {
-            const onSeek = () => {
-              probe.removeEventListener("seeked", onSeek);
-              res();
-            };
-            probe.addEventListener("seeked", onSeek);
-          });
+          await seekVideoSafely(probe, Math.min(fileDur, t));
           ctx.drawImage(probe, 0, 0, width, height);
           if (i === 0) {
             previewThumb = canvas.toDataURL("image/jpeg", 0.85);
@@ -509,28 +582,28 @@ export default function VideoConverterView({
         };
       }
 
-      const { width, height } = computeTargetDimensions(srcW, srcH, resolution);
+      const { width, height } = computeTargetDimensions(srcW, srcH, resPreset);
       const workVideo = document.createElement("video");
       workVideo.src = tempUrl;
-      workVideo.muted = muteAudio;
+      workVideo.muted = targetMute;
       workVideo.playsInline = true;
-      workVideo.crossOrigin = "anonymous";
+      workVideo.preload = "auto";
 
-      await new Promise<void>((res, rej) => {
-        workVideo.onloadeddata = () => res();
-        workVideo.onerror = () => rej(new Error("Failed to load video stream."));
-      });
+      await waitForVideoReady(workVideo);
 
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext("2d")!;
-      const stream = canvas.captureStream(fps);
+      const stream = canvas.captureStream(targetFps);
 
       let audioCtx: AudioContext | null = null;
-      if (!muteAudio) {
+      if (!targetMute) {
         try {
           audioCtx = new AudioContext();
+          if (audioCtx.state === "suspended") {
+            await audioCtx.resume().catch(() => {});
+          }
           const sourceNode = audioCtx.createMediaElementSource(workVideo);
           const destNode = audioCtx.createMediaStreamDestination();
           sourceNode.connect(destNode);
@@ -543,63 +616,51 @@ export default function VideoConverterView({
         }
       }
 
-      const preferredMimes =
-        outputFormat === "mp4"
-          ? [
-              "video/mp4;codecs=avc1",
-              "video/mp4",
-              "video/webm;codecs=vp9,opus",
-              "video/webm;codecs=vp8,opus",
-              "video/webm",
-            ]
-          : [
-              "video/webm;codecs=vp9,opus",
-              "video/webm;codecs=vp8,opus",
-              "video/webm",
-              "video/mp4",
-            ];
-
-      const chosenMime =
-        typeof MediaRecorder !== "undefined"
-          ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) ||
-            "video/webm"
-          : "video/webm";
-
-      const recorder = new MediaRecorder(stream, {
-        mimeType: chosenMime,
-        videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000),
-      });
+      const {
+        recorder,
+        baseMime: finalMime,
+        ext: finalExt,
+      } = createSafeMediaRecorder(
+        stream,
+        fmt,
+        Math.round(targetBitrate * 1_000_000)
+      );
 
       const chunks: BlobPart[] = [];
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) chunks.push(e.data);
       };
 
-      workVideo.currentTime = startSec;
-      await new Promise<void>((res) => {
-        const onSeek = () => {
-          workVideo.removeEventListener("seeked", onSeek);
-          res();
-        };
-        workVideo.addEventListener("seeked", onSeek);
-      });
+      await seekVideoSafely(workVideo, startSec);
 
       ctx.drawImage(workVideo, 0, 0, width, height);
       const firstFramePreview = canvas.toDataURL("image/jpeg", 0.88);
 
       const outBlob = await new Promise<Blob>((resolve, reject) => {
         let rafId = 0;
+        let stopped = false;
+
+        const finishRecording = () => {
+          if (stopped) return;
+          stopped = true;
+          cancelAnimationFrame(rafId);
+          workVideo.pause();
+          if (recorder.state !== "inactive") {
+            try {
+              recorder.requestData();
+            } catch {}
+            recorder.stop();
+          }
+        };
 
         const renderLoop = () => {
           if (
+            stopped ||
             workVideo.paused ||
             workVideo.ended ||
             workVideo.currentTime >= endSec
           ) {
-            if (recorder.state !== "inactive") {
-              recorder.stop();
-            }
-            workVideo.pause();
+            finishRecording();
             return;
           }
           ctx.drawImage(workVideo, 0, 0, width, height);
@@ -609,33 +670,42 @@ export default function VideoConverterView({
           rafId = requestAnimationFrame(renderLoop);
         };
 
+        workVideo.addEventListener("ended", finishRecording, { once: true });
+
         recorder.onstop = () => {
           cancelAnimationFrame(rafId);
-          const containerMime =
-            outputFormat === "mp4" ? "video/mp4" : "video/webm";
-          resolve(new Blob(chunks, { type: containerMime }));
+          const blob = new Blob(chunks, { type: finalMime });
+          if (blob.size === 0) {
+            reject(new Error("Transcoded video stream was empty. Try WebM or GIF format."));
+          } else {
+            resolve(blob);
+          }
         };
 
-        recorder.onerror = (err) => {
+        recorder.onerror = () => {
           cancelAnimationFrame(rafId);
-          reject(err);
+          reject(new Error("Video encoder failed during transcoding."));
         };
 
         recorder.start(150);
         workVideo
           .play()
+          .catch(() => {
+            workVideo.muted = true;
+            return workVideo.play();
+          })
           .then(() => {
             rafId = requestAnimationFrame(renderLoop);
           })
-          .catch(reject);
+          .catch((err) => {
+            finishRecording();
+            reject(err);
+          });
       });
 
       if (audioCtx) {
         await audioCtx.close().catch(() => {});
       }
-
-      const finalExt = outputFormat === "mp4" ? "mp4" : "webm";
-      const finalMime = outputFormat === "mp4" ? "video/mp4" : "video/webm";
 
       return {
         blob: outBlob,
@@ -664,7 +734,8 @@ export default function VideoConverterView({
 
     try {
       if (files.length === 1) {
-        const res = await transcodeSingleVideoFile(files[0], true, setProgress);
+        const s0 = settingsList[0] || DEFAULT_VIDEO_CONVERT_SETTINGS;
+        const res = await transcodeSingleVideoFile(files[0], true, s0, setProgress);
         setProgress(100);
         await saveFile("video_converter", {
           blob: res.blob,
@@ -674,19 +745,25 @@ export default function VideoConverterView({
           originalName: res.originalName,
           originalSize: res.originalSize,
           previewPages: res.previewUrl ? [res.previewUrl] : undefined,
-          statusNote: `Transcoded to ${outputFormat.toUpperCase()} (${resolution}p @ ${fps} FPS)`,
+          statusNote: `Transcoded to ${s0.outputFormat.toUpperCase()} (${s0.resolution}p @ ${s0.fps} FPS)`,
         });
       } else {
         const zip = new JSZip();
         const bulkItems: BulkOutputItem[] = [];
         for (let i = 0; i < files.length; i++) {
+          const itemSettings = settingsList[i] || DEFAULT_VIDEO_CONVERT_SETTINGS;
           setStepLabel(
             `TRANSCODING VIDEO ${i + 1} OF ${files.length}: ${files[i].name}...`
           );
-          const item = await transcodeSingleVideoFile(files[i], false, (sub) => {
-            const overall = Math.round(((i + sub / 100) / files.length) * 94);
-            setProgress(Math.max(5, overall));
-          });
+          const item = await transcodeSingleVideoFile(
+            files[i],
+            false,
+            itemSettings,
+            (sub) => {
+              const overall = Math.round(((i + sub / 100) / files.length) * 94);
+              setProgress(Math.max(5, overall));
+            }
+          );
           zip.file(item.filename, item.blob);
           bulkItems.push(item);
         }
@@ -702,7 +779,7 @@ export default function VideoConverterView({
           previewPages: bulkItems
             .map((b) => b.previewUrl)
             .filter(Boolean) as string[],
-          statusNote: `Bulk Converted ${files.length} Videos to ${outputFormat.toUpperCase()}`,
+          statusNote: `Bulk Converted ${files.length} Videos`,
           bulkItems,
         });
       }
@@ -755,6 +832,13 @@ export default function VideoConverterView({
           role="button"
           tabIndex={0}
           onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+              handleFilesSelected(Array.from(e.dataTransfer.files));
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
@@ -808,6 +892,7 @@ export default function VideoConverterView({
                     onClick={() => {
                       if (videoUrl) URL.revokeObjectURL(videoUrl);
                       setFiles([]);
+                      setSettingsList([]);
                       setVideoUrl("");
                       setVideoMeta(null);
                     }}
@@ -819,34 +904,42 @@ export default function VideoConverterView({
                 </div>
               </div>
               <div className="flex gap-2 overflow-x-auto pb-1">
-                {files.map((f, idx) => (
-                  <div
-                    key={`${f.name}-${idx}`}
-                    onClick={() => selectQueueItem(idx)}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer shrink-0 transition-all ${
-                      idx === activeIndex
-                        ? "border-sky-400 bg-sky-500/10 text-white"
-                        : "border-zinc-800 bg-black text-zinc-400 hover:border-zinc-700"
-                    }`}
-                  >
-                    <span className="text-xs font-mono truncate max-w-[150px]">
-                      {f.name}
-                    </span>
-                    <span className="text-[10px] font-mono text-zinc-500">
-                      {formatBytes(f.size)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeQueueItem(idx);
-                      }}
-                      className="text-zinc-500 hover:text-red-400 ml-1"
+                {files.map((f, idx) => {
+                  const s = settingsList[idx] || DEFAULT_VIDEO_CONVERT_SETTINGS;
+                  return (
+                    <div
+                      key={`${f.name}-${idx}`}
+                      onClick={() => selectQueueItem(idx)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer shrink-0 transition-all ${
+                        idx === activeIndex
+                          ? "border-sky-400 bg-sky-500/10 text-white"
+                          : "border-zinc-800 bg-black text-zinc-400 hover:border-zinc-700"
+                      }`}
                     >
-                      ×
-                    </button>
-                  </div>
-                ))}
+                      <span className="text-xs font-mono truncate max-w-[140px]">
+                        {f.name}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500">
+                        {formatBytes(f.size)}
+                      </span>
+                      {files.length > 1 && (
+                        <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-sky-300">
+                          {s.outputFormat} {s.resolution === "original" ? "ORIG" : `${s.resolution}p`}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeQueueItem(idx);
+                        }}
+                        className="text-zinc-500 hover:text-red-400 ml-1"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -908,6 +1001,12 @@ export default function VideoConverterView({
                     }
                   }}
                   onEnded={() => setIsPlaying(false)}
+                  onError={() =>
+                    showToast(
+                      "This video codec cannot be previewed in this browser. Try MP4 (H.264) or WebM.",
+                      "error"
+                    )
+                  }
                   className="max-w-full max-h-[360px] w-auto h-auto"
                 />
               </div>
@@ -1056,6 +1155,17 @@ export default function VideoConverterView({
                   VIDEO TRANSCODER PARAMETERS
                 </h2>
               </div>
+
+              <BulkApplyAllBar
+                fileCount={files.length}
+                activeIndex={activeIndex}
+                unitLabel="videos"
+                onApplyToAll={handleApplyToAll}
+                settingSummary={`${outputFormat.toUpperCase()} • ${
+                  resolution === "original" ? "ORIG" : `${resolution}p`
+                } • ${fps} FPS`}
+                allSynced={allSettingsSynced}
+              />
 
               <div className="grid grid-cols-1 gap-2">
                 {VIDEO_FORMAT_OPTIONS.map((fmt) => {

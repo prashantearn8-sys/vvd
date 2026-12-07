@@ -4,7 +4,7 @@
  */
 
 import React, { useRef, useState, useEffect, useCallback } from "react";
-import { Image as ImageIcon, FolderOpen, Zap, UploadCloud } from "lucide-react";
+import { FolderOpen, Zap, UploadCloud } from "lucide-react";
 import JSZip from "jszip";
 import { formatBytes, yieldFrame } from "../utils/imageProcessor";
 import { saveFile } from "../utils/db";
@@ -26,7 +26,7 @@ export default function PdfToImagesView({ onSuccess, askPassword, initialFile }:
   const { showToast } = useToast();
   const { registerDropHandler } = useFileDrop();
   const [file, setFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [, setPreviewUrl] = useState<string>("");
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progressMsg, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);

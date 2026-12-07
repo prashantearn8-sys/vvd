@@ -456,9 +456,9 @@ export default function WordToJpgView({ onSuccess, initialFile }: WordToJpgViewP
   const [jpgQuality, setJpgQuality] = useState<number>(92);
   const [multiPageMode, setMultiPageMode] = useState<MultiPageExportMode>("ZIP_PAGES");
 
-  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [, setIsParsing] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [progressMsg, setProgressMsg] = useState<string>("");
+  const [, setProgressMsg] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);

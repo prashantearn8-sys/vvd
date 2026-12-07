@@ -9,7 +9,6 @@ import {
   Scissors,
   Sliders,
   Zap,
-  RotateCcw,
   Camera,
   Play,
   Pause,
@@ -26,6 +25,8 @@ import { sanitizeFilename } from "../utils/sanitizer";
 import { useFileDrop } from "../context/FileDropContext";
 import { useToast } from "../context/ToastContext";
 import ModuleIconBadge from "./ModuleIconBadge";
+import BulkApplyAllBar from "./BulkApplyAllBar";
+import { waitForVideoReady, seekVideoSafely } from "../utils/videoExportHelper";
 
 interface VideoExtractorViewProps {
   onSuccess: () => void;
@@ -39,6 +40,22 @@ type ExtractMode =
   | "manual_snapshots"
   | "cover_thumbnails";
 type ImageFormat = "image/jpeg" | "image/png" | "image/webp";
+
+interface VideoExtractSettings {
+  extractMode: ExtractMode;
+  imageFormat: ImageFormat;
+  imageQuality: number;
+  frameCount: number;
+  intervalSec: number;
+}
+
+const DEFAULT_VIDEO_EXTRACT_SETTINGS: VideoExtractSettings = {
+  extractMode: "frames_count",
+  imageFormat: "image/jpeg",
+  imageQuality: 92,
+  frameCount: 12,
+  intervalSec: 2,
+};
 
 interface CapturedFrame {
   id: string;
@@ -72,6 +89,7 @@ export default function VideoExtractorView({
   const { showToast } = useToast();
 
   const [files, setFiles] = useState<File[]>([]);
+  const [settingsList, setSettingsList] = useState<VideoExtractSettings[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [videoUrl, setVideoUrl] = useState<string>("");
   const [duration, setDuration] = useState<number>(0);
@@ -84,11 +102,6 @@ export default function VideoExtractorView({
     h: 720,
   });
 
-  const [extractMode, setExtractMode] = useState<ExtractMode>("frames_count");
-  const [imageFormat, setImageFormat] = useState<ImageFormat>("image/jpeg");
-  const [imageQuality, setImageQuality] = useState<number>(92);
-  const [frameCount, setFrameCount] = useState<number>(12);
-  const [intervalSec, setIntervalSec] = useState<number>(2);
   const [trimStart, setTrimStart] = useState<number>(0);
   const [trimEnd, setTrimEnd] = useState<number>(0);
 
@@ -101,6 +114,57 @@ export default function VideoExtractorView({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const activeFile = files[activeIndex] || null;
+  const activeSettings =
+    settingsList[activeIndex] || DEFAULT_VIDEO_EXTRACT_SETTINGS;
+  const { extractMode, imageFormat, imageQuality, frameCount, intervalSec } =
+    activeSettings;
+
+  const updateActiveSetting = (patch: Partial<VideoExtractSettings>) => {
+    setSettingsList((prev) => {
+      const next = [...prev];
+      const base = next[activeIndex] || { ...DEFAULT_VIDEO_EXTRACT_SETTINGS };
+      next[activeIndex] = { ...base, ...patch };
+      return next;
+    });
+  };
+
+  const setExtractMode = (v: ExtractMode) =>
+    updateActiveSetting({ extractMode: v });
+  const setImageFormat = (v: ImageFormat) =>
+    updateActiveSetting({ imageFormat: v });
+  const setImageQuality = (v: number) =>
+    updateActiveSetting({ imageQuality: v });
+  const setFrameCount = (v: number) => updateActiveSetting({ frameCount: v });
+  const setIntervalSec = (v: number) => updateActiveSetting({ intervalSec: v });
+
+  const formatExtractSummary = (s: VideoExtractSettings) => {
+    const ext = FORMAT_EXT[s.imageFormat].toUpperCase();
+    if (s.extractMode === "frames_count") return `${s.frameCount}F • ${ext}`;
+    if (s.extractMode === "frames_interval")
+      return `Every ${s.intervalSec}s • ${ext}`;
+    if (s.extractMode === "cover_thumbnails") return `3 Covers • ${ext}`;
+    return `Manual • ${ext}`;
+  };
+
+  const handleApplyToAll = () => {
+    const template = { ...activeSettings };
+    setSettingsList(files.map(() => ({ ...template })));
+    showToast(
+      `Applied ${formatExtractSummary(template)} to all ${files.length} videos.`,
+      "success"
+    );
+  };
+
+  const allSettingsSynced =
+    settingsList.length <= 1 ||
+    settingsList.every(
+      (s) =>
+        s.extractMode === activeSettings.extractMode &&
+        s.imageFormat === activeSettings.imageFormat &&
+        s.imageQuality === activeSettings.imageQuality &&
+        s.frameCount === activeSettings.frameCount &&
+        s.intervalSec === activeSettings.intervalSec
+    );
 
   const loadVideoPreview = useCallback(
     (f: File) => {
@@ -135,8 +199,14 @@ export default function VideoExtractorView({
         }
         return next;
       });
+      setSettingsList((prev) => [
+        ...prev,
+        ...valid.map(() => ({
+          ...(prev[activeIndex] || DEFAULT_VIDEO_EXTRACT_SETTINGS),
+        })),
+      ]);
     },
-    [loadVideoPreview, showToast]
+    [loadVideoPreview, showToast, activeIndex]
   );
 
   useEffect(() => {
@@ -183,6 +253,7 @@ export default function VideoExtractorView({
       }
       return next;
     });
+    setSettingsList((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleLoadedMetadata = () => {
@@ -240,38 +311,37 @@ export default function VideoExtractorView({
     setCurrentTime(next);
   };
 
-  const captureCurrentSnapshot = async () => {
+  const captureCurrentSnapshot = async (): Promise<CapturedFrame | null> => {
     const v = videoRef.current;
-    if (!v || !activeFile) return;
+    if (!v || !activeFile) return null;
     const canvas = document.createElement("canvas");
     canvas.width = v.videoWidth || 1280;
     canvas.height = v.videoHeight || 720;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return null;
     ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
     const ext = FORMAT_EXT[imageFormat];
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, imageFormat, imageQuality / 100)
     );
-    if (!blob) return;
+    if (!blob) return null;
     const baseName = sanitizeFilename(
       activeFile.name.replace(/\.[^/.]+$/, "") || "video"
     );
     const timeLabel = v.currentTime.toFixed(2).replace(".", "s");
     const filename = `${baseName}_frame_${timeLabel}.${ext}`;
     const url = URL.createObjectURL(blob);
-    setCapturedFrames((prev) => [
-      ...prev,
-      {
-        id: `${Date.now()}_${Math.random()}`,
-        timestamp: v.currentTime,
-        url,
-        blob,
-        filename,
-        size: blob.size,
-      },
-    ]);
+    const created: CapturedFrame = {
+      id: `${Date.now()}_${Math.random()}`,
+      timestamp: v.currentTime,
+      url,
+      blob,
+      filename,
+      size: blob.size,
+    };
+    setCapturedFrames((prev) => [...prev, created]);
     showToast(`Captured frame @ ${formatTimecode(v.currentTime)}`, "success");
+    return created;
   };
 
   const removeSnapshot = (id: string) => {
@@ -298,22 +368,20 @@ export default function VideoExtractorView({
   const extractFramesFromVideoFile = async (
     file: File,
     timestamps: number[],
-    ext: string,
+    fmt: ImageFormat,
+    qualityPct: number,
     onProgress?: (idx: number, total: number) => void
   ): Promise<BulkOutputItem[]> => {
+    const ext = FORMAT_EXT[fmt];
     const tempUrl = URL.createObjectURL(file);
     const video = document.createElement("video");
     video.src = tempUrl;
     video.muted = true;
     video.playsInline = true;
-    video.crossOrigin = "anonymous";
+    video.preload = "auto";
 
     try {
-      await new Promise<void>((resolve, reject) => {
-        video.onloadedmetadata = () => resolve();
-        video.onerror = () =>
-          reject(new Error(`Could not decode video ${file.name}`));
-      });
+      await waitForVideoReady(video);
 
       const canvas = document.createElement("canvas");
       canvas.width = video.videoWidth || 1280;
@@ -329,20 +397,13 @@ export default function VideoExtractorView({
       for (let i = 0; i < timestamps.length; i++) {
         const t = Math.min(
           Math.max(0, timestamps[i]),
-          Math.max(0, video.duration - 0.05)
+          Math.max(0, (video.duration || 0) - 0.05)
         );
-        await new Promise<void>((resolve) => {
-          const onSeeked = () => {
-            video.removeEventListener("seeked", onSeeked);
-            resolve();
-          };
-          video.addEventListener("seeked", onSeeked);
-          video.currentTime = t;
-        });
+        await seekVideoSafely(video, t);
 
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const blob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob(resolve, imageFormat, imageQuality / 100)
+          canvas.toBlob(resolve, fmt, qualityPct / 100)
         );
         if (blob) {
           const idxStr = String(i + 1).padStart(3, "0");
@@ -352,7 +413,7 @@ export default function VideoExtractorView({
             filename: `${baseName}_frame_${idxStr}_${timeStr}.${ext}`,
             blob,
             size: blob.size,
-            format: imageFormat,
+            format: fmt,
             originalName: file.name,
             originalSize: file.size,
             previewUrl,
@@ -382,17 +443,21 @@ export default function VideoExtractorView({
       const zip = new JSZip();
       const allBulkItems: BulkOutputItem[] = [];
 
-      if (extractMode === "manual_snapshots") {
-        if (capturedFrames.length === 0) {
-          await captureCurrentSnapshot();
+      if (extractMode === "manual_snapshots" && files.length === 1) {
+        let framesToExport = capturedFrames;
+        if (framesToExport.length === 0) {
+          const fresh = await captureCurrentSnapshot();
+          if (fresh) {
+            framesToExport = [fresh];
+          }
         }
-        if (capturedFrames.length === 0) {
+        if (framesToExport.length === 0) {
           throw new Error(
             "Capture at least one frame using the 'SNAPSHOT' button first."
           );
         }
-        for (let i = 0; i < capturedFrames.length; i++) {
-          const item = capturedFrames[i];
+        for (let i = 0; i < framesToExport.length; i++) {
+          const item = framesToExport[i];
           zip.file(item.filename, item.blob);
           allBulkItems.push({
             filename: item.filename,
@@ -407,34 +472,52 @@ export default function VideoExtractorView({
       } else if (extractMode === "cover_thumbnails" || files.length > 1) {
         for (let fIdx = 0; fIdx < files.length; fIdx++) {
           const f = files[fIdx];
+          const itemSettings =
+            settingsList[fIdx] || DEFAULT_VIDEO_EXTRACT_SETTINGS;
           setProgressText(
             `EXTRACTING VIDEO ${fIdx + 1}/${files.length}: ${f.name}...`
           );
           const tempUrl = URL.createObjectURL(f);
           const probe = document.createElement("video");
           probe.src = tempUrl;
+          probe.muted = true;
+          probe.playsInline = true;
+          probe.preload = "metadata";
           const fileDur = await new Promise<number>((resolve) => {
-            probe.onloadedmetadata = () =>
-              resolve(Number.isFinite(probe.duration) ? probe.duration : 5);
-            probe.onerror = () => resolve(5);
+            const timer = window.setTimeout(() => resolve(5), 6000);
+            probe.onloadedmetadata = () => {
+              window.clearTimeout(timer);
+              resolve(
+                Number.isFinite(probe.duration) && probe.duration > 0
+                  ? probe.duration
+                  : 5
+              );
+            };
+            probe.onerror = () => {
+              window.clearTimeout(timer);
+              resolve(5);
+            };
+            try {
+              probe.load();
+            } catch {}
           });
           URL.revokeObjectURL(tempUrl);
 
           let timestamps: number[] = [];
-          if (extractMode === "cover_thumbnails") {
+          if (itemSettings.extractMode === "cover_thumbnails") {
             timestamps = [
               Math.min(1, fileDur * 0.15),
               fileDur * 0.5,
               fileDur * 0.85,
             ];
-          } else if (extractMode === "frames_interval") {
-            const step = Math.max(0.2, intervalSec);
+          } else if (itemSettings.extractMode === "frames_interval") {
+            const step = Math.max(0.2, itemSettings.intervalSec);
             for (let t = 0; t < fileDur; t += step) {
               timestamps.push(t);
               if (timestamps.length >= 50) break;
             }
           } else {
-            const count = Math.max(2, Math.min(50, frameCount));
+            const count = Math.max(2, Math.min(50, itemSettings.frameCount));
             for (let i = 0; i < count; i++) {
               timestamps.push((fileDur * i) / Math.max(1, count - 1));
             }
@@ -443,7 +526,8 @@ export default function VideoExtractorView({
           const items = await extractFramesFromVideoFile(
             f,
             timestamps,
-            ext,
+            itemSettings.imageFormat,
+            itemSettings.imageQuality,
             (done, total) => {
               const pct = Math.round(
                 ((fIdx + done / total) / files.length) * 90
@@ -483,7 +567,8 @@ export default function VideoExtractorView({
         const items = await extractFramesFromVideoFile(
           f,
           timestamps,
-          ext,
+          imageFormat,
+          imageQuality,
           (done, total) => {
             setProgressText(`EXTRACTING FRAME ${done} OF ${total}...`);
             setProgress(Math.round((done / total) * 90));
@@ -588,6 +673,13 @@ export default function VideoExtractorView({
           role="button"
           tabIndex={0}
           onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+              handleFilesSelected(Array.from(e.dataTransfer.files));
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
@@ -641,6 +733,7 @@ export default function VideoExtractorView({
                     onClick={() => {
                       if (videoUrl) URL.revokeObjectURL(videoUrl);
                       setFiles([]);
+                      setSettingsList([]);
                       setVideoUrl("");
                       setCapturedFrames([]);
                     }}
@@ -653,34 +746,42 @@ export default function VideoExtractorView({
               </div>
 
               <div className="flex gap-2 overflow-x-auto pb-1">
-                {files.map((f, idx) => (
-                  <div
-                    key={`${f.name}-${idx}`}
-                    onClick={() => selectQueueItem(idx)}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer shrink-0 transition-all ${
-                      idx === activeIndex
-                        ? "border-cyan-400 bg-cyan-500/10 text-white"
-                        : "border-zinc-800 bg-black text-zinc-400 hover:border-zinc-700"
-                    }`}
-                  >
-                    <span className="text-xs font-mono truncate max-w-[150px]">
-                      {f.name}
-                    </span>
-                    <span className="text-[10px] font-mono text-zinc-500">
-                      {formatBytes(f.size)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeQueueItem(idx);
-                      }}
-                      className="text-zinc-500 hover:text-red-400 ml-1"
+                {files.map((f, idx) => {
+                  const s = settingsList[idx] || DEFAULT_VIDEO_EXTRACT_SETTINGS;
+                  return (
+                    <div
+                      key={`${f.name}-${idx}`}
+                      onClick={() => selectQueueItem(idx)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer shrink-0 transition-all ${
+                        idx === activeIndex
+                          ? "border-cyan-400 bg-cyan-500/10 text-white"
+                          : "border-zinc-800 bg-black text-zinc-400 hover:border-zinc-700"
+                      }`}
                     >
-                      ×
-                    </button>
-                  </div>
-                ))}
+                      <span className="text-xs font-mono truncate max-w-[140px]">
+                        {f.name}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500">
+                        {formatBytes(f.size)}
+                      </span>
+                      {files.length > 1 && (
+                        <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-cyan-300">
+                          {formatExtractSummary(s)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeQueueItem(idx);
+                        }}
+                        className="text-zinc-500 hover:text-red-400 ml-1"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -933,6 +1034,15 @@ export default function VideoExtractorView({
                   FRAME EXTRACTION PARAMETERS
                 </h2>
               </div>
+
+              <BulkApplyAllBar
+                fileCount={files.length}
+                activeIndex={activeIndex}
+                unitLabel="videos"
+                onApplyToAll={handleApplyToAll}
+                settingSummary={formatExtractSummary(activeSettings)}
+                allSynced={allSettingsSynced}
+              />
 
               <div className="grid grid-cols-1 gap-2">
                 {[

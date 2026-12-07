@@ -162,17 +162,7 @@
 
 [[redirects]]
   from = "/sign_pdf"
-  to = "/sign-pdf"
-  status = 301
-
-[[redirects]]
-  from = "/passport_photo"
-  to = "/passport-photo"
-  status = 301
-
-[[redirects]]
-  from = "/passport-photo-maker"
-  to = "/passport-photo"
+  to = "/sign-document"
   status = 301
 
 [[redirects]]
