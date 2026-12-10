@@ -572,7 +572,8 @@ export default function AudioExtractorView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Column: Bulk Queue, Video Preview, Demuxed Waveform & Segment Selector */}
           <div className="lg:col-span-7 space-y-5">
-            {/* Bulk Queue Strip */}
+            {/* Bulk Queue Strip (only shown for multi-file batches) */}
+            {files.length > 1 && (
             <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-mono font-bold uppercase text-zinc-300">
@@ -634,6 +635,7 @@ export default function AudioExtractorView({
                 ))}
               </div>
             </div>
+            )}
 
             <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3">
@@ -651,33 +653,44 @@ export default function AudioExtractorView({
                     </span>
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const v = videoElRef.current;
-                    if (!v) return;
-                    if (v.paused) {
-                      v.play();
-                      setIsPlaying(true);
-                    } else {
-                      v.pause();
-                      setIsPlaying(false);
-                    }
-                  }}
-                  className="px-3 py-1.5 bg-white text-black hover:bg-zinc-200 rounded-lg font-mono text-xs font-bold uppercase flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  {isPlaying ? (
-                    <>
-                      <Pause className="w-3.5 h-3.5 fill-current" />
-                      <span>PAUSE</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>PLAY</span>
-                    </>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = videoElRef.current;
+                      if (!v) return;
+                      if (v.paused) {
+                        v.play();
+                        setIsPlaying(true);
+                      } else {
+                        v.pause();
+                        setIsPlaying(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-white text-black hover:bg-zinc-200 rounded-lg font-mono text-xs font-bold uppercase flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {isPlaying ? (
+                      <>
+                        <Pause className="w-3.5 h-3.5 fill-current" />
+                        <span>PAUSE</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>PLAY</span>
+                      </>
+                    )}
+                  </button>
+                  {files.length === 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeQueueItem(0)}
+                      className="px-2.5 py-1.5 bg-black hover:bg-red-950/60 border border-zinc-700 hover:border-red-500/60 rounded-lg text-[11px] font-mono font-bold text-zinc-400 hover:text-red-400 cursor-pointer transition-colors"
+                    >
+                      REMOVE
+                    </button>
                   )}
-                </button>
+                </div>
               </div>
 
               <div className="bg-black rounded-lg border border-zinc-800 overflow-hidden flex items-center justify-center max-h-[260px]">

@@ -453,98 +453,116 @@ export default function CompressAudioView({
               files.length > 1 ? "lg:col-span-7 min-w-0" : ""
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-teal-400" />
-                <span className="text-xs font-mono font-bold uppercase text-white tabular-nums">
-                  AUDIO QUEUE ({files.length}{" "}
-                  {files.length === 1 ? "TRACK" : "TRACKS"})
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-2.5 py-1 bg-black hover:bg-zinc-900 border border-zinc-700 rounded text-[11px] font-mono font-bold text-teal-400 flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>ADD AUDIO</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (audioUrl) URL.revokeObjectURL(audioUrl);
-                    setFiles([]);
-                    setModes([]);
-                    setAudioUrl("");
-                  }}
-                  className="px-2.5 py-1 bg-black hover:bg-zinc-900 border border-zinc-700 rounded text-[11px] font-mono font-bold text-zinc-400 hover:text-red-400 flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>CLEAR ALL</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[180px] overflow-y-auto">
-              {files.map((f, idx) => (
-                <div
-                  key={`${f.name}-${idx}`}
-                  onClick={() => selectIndex(idx)}
-                  className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border cursor-pointer transition-all ${
-                    idx === activeIndex
-                      ? "border-teal-400 bg-teal-500/10 text-white"
-                      : "border-zinc-800 bg-black text-zinc-300 hover:border-zinc-600"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-1.5 py-0.5 bg-zinc-900 border border-zinc-700 rounded text-[10px] font-mono font-bold tabular-nums">
-                      #{idx + 1}
+            {files.length > 1 && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-teal-400" />
+                    <span className="text-xs font-mono font-bold uppercase text-white tabular-nums">
+                      AUDIO QUEUE ({files.length}{" "}
+                      {files.length === 1 ? "TRACK" : "TRACKS"})
                     </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-mono font-bold truncate">
-                        {f.name}
-                      </div>
-                      <div className="text-[10px] font-mono text-zinc-400 tabular-nums">
-                        {formatBytes(f.size)}
-                      </div>
-                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeIndex(idx);
-                    }}
-                    className="p-1 text-zinc-400 hover:text-red-400 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-2.5 py-1 bg-black hover:bg-zinc-900 border border-zinc-700 rounded text-[11px] font-mono font-bold text-teal-400 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>ADD AUDIO</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (audioUrl) URL.revokeObjectURL(audioUrl);
+                        setFiles([]);
+                        setModes([]);
+                        setAudioUrl("");
+                      }}
+                      className="px-2.5 py-1 bg-black hover:bg-zinc-900 border border-zinc-700 rounded text-[11px] font-mono font-bold text-zinc-400 hover:text-red-400 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>CLEAR ALL</span>
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[180px] overflow-y-auto">
+                  {files.map((f, idx) => (
+                    <div
+                      key={`${f.name}-${idx}`}
+                      onClick={() => selectIndex(idx)}
+                      className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border cursor-pointer transition-all ${
+                        idx === activeIndex
+                          ? "border-teal-400 bg-teal-500/10 text-white"
+                          : "border-zinc-800 bg-black text-zinc-300 hover:border-zinc-600"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-1.5 py-0.5 bg-zinc-900 border border-zinc-700 rounded text-[10px] font-mono font-bold tabular-nums">
+                          #{idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-mono font-bold truncate">
+                            {f.name}
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-400 tabular-nums">
+                            {formatBytes(f.size)}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeIndex(idx);
+                        }}
+                        className="p-1 text-zinc-400 hover:text-red-400 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
 
             {activeFile && audioUrl && (
-              <div className="pt-2 border-t border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-mono text-zinc-300">
+              <div
+                className={`${
+                  files.length > 1 ? "pt-2 border-t border-zinc-800 " : ""
+                }flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
+              >
+                <div className="flex items-center gap-2 text-xs font-mono text-zinc-300 min-w-0">
                   <Volume2 className="w-4 h-4 text-teal-400 shrink-0" />
                   <span className="truncate max-w-[220px] font-bold text-white">
                     {activeFile.name}
                   </span>
-                  {duration > 0 && (
-                    <span className="text-zinc-400 tabular-nums">
-                      ({formatAudioDuration(duration)})
-                    </span>
+                  <span className="text-zinc-400 tabular-nums shrink-0">
+                    ({formatBytes(activeFile.size)}
+                    {duration > 0 ? ` · ${formatAudioDuration(duration)}` : ""})
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <audio
+                    src={audioUrl}
+                    controls
+                    onLoadedMetadata={(e) =>
+                      setDuration(e.currentTarget.duration || 0)
+                    }
+                    className="h-9 max-w-full sm:w-72"
+                  />
+                  {files.length === 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeIndex(0)}
+                      className="px-2.5 py-1.5 bg-black hover:bg-red-950/60 border border-zinc-700 hover:border-red-500/60 rounded text-[11px] font-mono font-bold text-zinc-400 hover:text-red-400 cursor-pointer transition-colors shrink-0"
+                    >
+                      REMOVE
+                    </button>
                   )}
                 </div>
-                <audio
-                  src={audioUrl}
-                  controls
-                  onLoadedMetadata={(e) =>
-                    setDuration(e.currentTarget.duration || 0)
-                  }
-                  className="h-9 max-w-full sm:w-72"
-                />
               </div>
             )}
           </div>

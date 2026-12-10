@@ -160,8 +160,10 @@ export default function BulkImageQueueDock({
         isDragOver ? "border-white ring-2 ring-white/40" : "border-zinc-800"
       }`}
     >
-      {/* Top Batch Studio Header */}
-      <div className="bg-zinc-900/90 border-b border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      {/* Top Batch Studio Header & Thumbnail Strip — only shown when multiple images are queued */}
+      {files.length > 1 && (
+        <>
+          <div className="bg-zinc-900/90 border-b border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2">
             <span
@@ -441,6 +443,8 @@ export default function BulkImageQueueDock({
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Integrated Active Image Inspector & Fast Stepper */}
       {previewUrl && activeFile && (
@@ -448,11 +452,13 @@ export default function BulkImageQueueDock({
           {/* Active Image Subheader with Stepper */}
           <div className="bg-zinc-900/70 border-b border-zinc-800 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
             <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`px-2 py-0.5 rounded font-bold text-[11px] tabular-nums ${accentBg}`}
-              >
-                IMAGE #{activeIndex + 1} OF {files.length}
-              </span>
+              {files.length > 1 && (
+                <span
+                  className={`px-2 py-0.5 rounded font-bold text-[11px] tabular-nums ${accentBg}`}
+                >
+                  IMAGE #{activeIndex + 1} OF {files.length}
+                </span>
+              )}
               <span
                 className="font-bold text-white truncate max-w-[180px] sm:max-w-[280px]"
                 title={activeFile.name}
@@ -499,9 +505,13 @@ export default function BulkImageQueueDock({
                 type="button"
                 onClick={() => onRemoveIndex(activeIndex)}
                 className="px-2 py-1 bg-black hover:bg-red-950/60 border border-zinc-700 hover:border-red-500/60 rounded text-[10px] font-mono font-bold text-zinc-400 hover:text-red-400 cursor-pointer transition-colors ml-1"
-                title="Remove currently previewed image from queue"
+                title={
+                  files.length > 1
+                    ? "Remove currently previewed image from queue"
+                    : "Remove image"
+                }
               >
-                REMOVE #{activeIndex + 1}
+                {files.length > 1 ? `REMOVE #${activeIndex + 1}` : "REMOVE"}
               </button>
             </div>
           </div>

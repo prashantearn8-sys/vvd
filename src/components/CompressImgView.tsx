@@ -548,7 +548,7 @@ export default function CompressImgView({
                   className="text-[10px] font-mono font-bold uppercase underline hover:text-red-400 cursor-pointer text-zinc-400"
                   aria-label="Change current file"
                 >
-                  [CLEAR QUEUE]
+                  {files.length > 1 ? "[CLEAR QUEUE]" : "[CHANGE FILE]"}
                 </button>
               </div>
 
@@ -581,18 +581,24 @@ export default function CompressImgView({
                       {file.name}
                     </strong>
                   </div>
-                  <div className="flex justify-between border-b border-zinc-800 pb-1.5">
+                  <div
+                    className={`flex justify-between ${
+                      files.length > 1 ? "border-b border-zinc-800 pb-1.5" : ""
+                    }`}
+                  >
                     <span className="text-zinc-400">ORIGINAL SIZE:</span>
                     <strong className="text-amber-400 font-bold">
                       {formatBytes(file.size)}
                     </strong>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-zinc-400">QUEUE COUNT:</span>
-                    <strong className="text-violet-400 font-bold uppercase">
-                      {files.length} {files.length === 1 ? "IMAGE" : "IMAGES"}
-                    </strong>
-                  </div>
+                  {files.length > 1 && (
+                    <div className="flex justify-between">
+                      <span className="text-zinc-400">QUEUE COUNT:</span>
+                      <strong className="text-violet-400 font-bold uppercase">
+                        {files.length} IMAGES
+                      </strong>
+                    </div>
+                  )}
                 </div>
 
                 {/* Target KB / Preset Controls */}

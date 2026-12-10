@@ -4,11 +4,25 @@
  */
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import type { User } from "firebase/auth";
 import {
-  AUTH_SESSION_STORAGE_KEY,
-  getFirebaseServices,
-  hasStoredAuthSession,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from "firebase/auth";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  writeBatch,
+  onSnapshot,
+  serverTimestamp,
+} from "firebase/firestore";
+import {
+  auth,
+  db,
+  googleProvider,
   handleFirestoreError,
   OperationType,
 } from "../firebase";
@@ -69,11 +83,29 @@ function extractGooglePhotoURL(firebaseUser: User): string {
   return sanitizePhotoURL(firebaseUser.photoURL || providerPhoto);
 }
 
+function formatSignInError(error: unknown): string {
+  const errCode = (error as { code?: string })?.code || "";
+  switch (errCode) {
+    case "auth/popup-blocked":
+      return "Sign-in popup was blocked by your browser. Please allow popups for this site and try again.";
+    case "auth/unauthorized-domain":
+      return `This domain (${window.location.hostname}) is not authorized in Firebase Authentication settings.`;
+    case "auth/operation-not-supported-in-this-environment":
+      return "Google Sign-In popup is not supported in this browser environment. Try opening the app in a standard browser tab.";
+    case "auth/network-request-failed":
+      return "Network error during Google Sign-In. Check your internet connection and try again.";
+    case "auth/internal-error":
+      return "Google Sign-In encountered an internal error. Try allowing third-party cookies/popups or opening the app in a new tab.";
+    default:
+      return error instanceof Error ? error.message : "Google Sign-In could not be completed.";
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfoData | null>(null);
-  const [isAuthReady, setIsAuthReady] = useState<boolean>(() => !hasStoredAuthSession());
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const { showToast: addToast } = useToast();
 
@@ -83,9 +115,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!uid || uid.length > UID_MAX_LENGTH || !UID_PATTERN.test(uid)) {
       return;
     }
-
-    const { db, firestoreMod } = await getFirebaseServices();
-    const { doc, getDoc, setDoc, updateDoc, writeBatch, serverTimestamp } = firestoreMod;
 
     const userDocPath = `users/${uid}`;
     const userDocRef = doc(db, "users", uid);
@@ -151,49 +180,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Only initialize Firebase Auth on boot if a previous session exists in storage
+  // Always subscribe to Firebase Auth state so IndexedDB sessions restore reliably
   useEffect(() => {
-    if (!hasStoredAuthSession()) {
-      setIsAuthReady(true);
-      return;
-    }
-
-    let unsubscribe: (() => void) | null = null;
-    let cancelled = false;
-
-    void getFirebaseServices().then(({ auth, authMod }) => {
-      if (cancelled) return;
-      unsubscribe = authMod.onAuthStateChanged(auth, async (currentUser) => {
-        if (currentUser) {
-          try {
-            window.localStorage.setItem(AUTH_SESSION_STORAGE_KEY, "1");
-          } catch {
-            // ignore storage errors
-          }
-          await ensureUserRecords(currentUser);
-          setUser(currentUser);
-          setIsAuthReady(true);
-        } else {
-          try {
-            window.localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
-          } catch {
-            // ignore storage errors
-          }
-          setUser(null);
-          setProfile(null);
-          setPrivateInfo(null);
-          setIsAuthReady(true);
-        }
-      });
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (currentUser) {
+        setUser(currentUser);
+        setIsAuthReady(true);
+        void ensureUserRecords(currentUser);
+      } else {
+        setUser(null);
+        setProfile(null);
+        setPrivateInfo(null);
+        setIsAuthReady(true);
+      }
     });
 
-    return () => {
-      cancelled = true;
-      if (unsubscribe) unsubscribe();
-    };
+    return () => unsubscribe();
   }, [ensureUserRecords]);
 
-  // Attach real-time listeners only when user is authenticated
+  // Attach profile listener when authenticated
   useEffect(() => {
     if (!isAuthReady || !user) {
       setProfile(null);
@@ -206,71 +211,68 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    let unsubProfile: (() => void) | null = null;
-    let unsubPrivate: (() => void) | null = null;
-    let cancelled = false;
-
-    void getFirebaseServices().then(({ db, firestoreMod }) => {
-      if (cancelled) return;
-      const { doc, onSnapshot } = firestoreMod;
-      const userDocPath = `users/${uid}`;
-      const privateDocPath = `users/${uid}/private/info`;
-
-      unsubProfile = onSnapshot(
-        doc(db, "users", uid),
-        (snap) => {
-          if (snap.exists()) {
-            setProfile(snap.data() as UserProfileData);
-          }
-        },
-        (error) => {
-          try {
-            handleFirestoreError(error, OperationType.GET, userDocPath);
-          } catch {
-            // Handled and logged
-          }
+    const userDocPath = `users/${uid}`;
+    const unsubProfile = onSnapshot(
+      doc(db, "users", uid),
+      (snap) => {
+        if (snap.exists()) {
+          setProfile(snap.data() as UserProfileData);
         }
-      );
-
-      unsubPrivate = onSnapshot(
-        doc(db, "users", uid, "private", "info"),
-        (snap) => {
-          if (snap.exists()) {
-            setPrivateInfo(snap.data() as UserPrivateInfoData);
-          }
-        },
-        (error) => {
-          try {
-            handleFirestoreError(error, OperationType.GET, privateDocPath);
-          } catch {
-            // Handled and logged
-          }
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, userDocPath);
+        } catch {
+          // Handled and logged
         }
-      );
-    });
+      }
+    );
 
-    return () => {
-      cancelled = true;
-      if (unsubProfile) unsubProfile();
-      if (unsubPrivate) unsubPrivate();
-    };
+    return () => unsubProfile();
   }, [isAuthReady, user]);
+
+  // Attach private info listener only once parent profile document exists (prevents race condition with exists() rule)
+  useEffect(() => {
+    if (!isAuthReady || !user || !profile) {
+      setPrivateInfo(null);
+      return;
+    }
+
+    const uid = user.uid;
+    if (!uid || uid.length > UID_MAX_LENGTH || !UID_PATTERN.test(uid)) {
+      return;
+    }
+
+    const privateDocPath = `users/${uid}/private/info`;
+    const unsubPrivate = onSnapshot(
+      doc(db, "users", uid, "private", "info"),
+      (snap) => {
+        if (snap.exists()) {
+          setPrivateInfo(snap.data() as UserPrivateInfoData);
+        }
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, privateDocPath);
+        } catch {
+          // Handled and logged
+        }
+      }
+    );
+
+    return () => unsubPrivate();
+  }, [isAuthReady, user, profile]);
 
   const signInWithGoogle = useCallback(async () => {
     if (isSigningIn) return;
     setIsSigningIn(true);
     try {
-      const { auth, googleProvider, authMod } = await getFirebaseServices();
-      const result = await authMod.signInWithPopup(auth, googleProvider);
+      // Call signInWithPopup synchronously with zero awaits beforehand so browsers preserve the user-gesture window
+      const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
-        try {
-          window.localStorage.setItem(AUTH_SESSION_STORAGE_KEY, "1");
-        } catch {
-          // ignore storage errors
-        }
-        await ensureUserRecords(result.user);
         setUser(result.user);
         setIsAuthReady(true);
+        void ensureUserRecords(result.user);
         addToast(
           `Signed in as ${result.user.displayName || result.user.email || "Operator"}`,
           "success"
@@ -279,9 +281,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error: unknown) {
       const errCode = (error as { code?: string })?.code || "";
       if (errCode !== "auth/popup-closed-by-user" && errCode !== "auth/cancelled-popup-request") {
-        const message =
-          error instanceof Error ? error.message : "Google Sign-In could not be completed.";
-        addToast(message, "error");
+        addToast(formatSignInError(error), "error");
       }
     } finally {
       setIsSigningIn(false);
@@ -290,13 +290,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOutUser = useCallback(async () => {
     try {
-      const { auth, authMod } = await getFirebaseServices();
-      await authMod.signOut(auth);
-      try {
-        window.localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
-      } catch {
-        // ignore storage errors
-      }
+      await signOut(auth);
       setUser(null);
       setProfile(null);
       setPrivateInfo(null);

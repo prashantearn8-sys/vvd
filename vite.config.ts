@@ -212,7 +212,9 @@ export default defineConfig(({ mode }) => {
       seoAndPrerenderPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
+        manifest: false,
         includeAssets: [
+          'manifest.webmanifest',
           'favicon.svg',
           'favicon-32x32.png',
           'apple-touch-icon.png',
@@ -220,38 +222,6 @@ export default defineConfig(({ mode }) => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
         ],
-        manifest: {
-          id: '/',
-          name: 'MONO-TRANSCODER — Private Local File Studio',
-          short_name: 'MONOTRANS',
-          description:
-            '100% private offline-ready PDF, Image, Audio, and Video utilities that run locally on your device.',
-          theme_color: '#000000',
-          background_color: '#000000',
-          display: 'standalone',
-          start_url: '/',
-          scope: '/',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
         workbox: {
           // Precache ONLY includeAssets icons + manifest (~70KB total) so installing is instant (<1s).
           // HTML navigations use NetworkFirst so fresh deploys never serve stale hashed JS chunk references,

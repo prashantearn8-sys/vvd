@@ -11,6 +11,7 @@ import {
   Moon,
   LogOut,
   User as UserIcon,
+  Loader2,
 } from "lucide-react";
 import { RetroView } from "../types";
 import { useTheme } from "../context/ThemeContext";
@@ -281,7 +282,6 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
     user,
     profile,
     privateInfo,
-    isAuthReady,
     isSigningIn,
     signInWithGoogle,
     signOutUser,
@@ -485,12 +485,16 @@ export default function HeaderNav({ currentView, onSelectView }: HeaderNavProps)
                   type="button"
                   id="header-sign-in-button"
                   onClick={signInWithGoogle}
-                  disabled={!isAuthReady || isSigningIn}
+                  disabled={isSigningIn}
                   aria-label="Sign in with Google"
                   title="Sign in with Google"
                   className="w-10 h-10 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-800 hover:border-zinc-500 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 shrink-0 relative overflow-hidden disabled:opacity-60"
                 >
-                  <UserIcon className="w-4 h-4 text-zinc-200" />
+                  {isSigningIn ? (
+                    <Loader2 className="w-4 h-4 text-zinc-200 animate-spin" />
+                  ) : (
+                    <UserIcon className="w-4 h-4 text-zinc-200" />
+                  )}
                 </button>
               ) : (
                 <>

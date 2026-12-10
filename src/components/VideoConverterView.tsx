@@ -871,7 +871,8 @@ export default function VideoConverterView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Column: Bulk Queue + Studio Video Monitor */}
           <div className="lg:col-span-7 space-y-5">
-            {/* Queue Strip */}
+            {/* Queue Strip (only shown for multi-file batches) */}
+            {files.length > 1 && (
             <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-mono font-bold uppercase text-zinc-300">
@@ -942,6 +943,7 @@ export default function VideoConverterView({
                 })}
               </div>
             </div>
+            )}
 
             <div className="bg-zinc-950 border-2 border-zinc-800 rounded-xl p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3">
@@ -968,6 +970,15 @@ export default function VideoConverterView({
                     <Camera className="w-3.5 h-3.5 text-sky-400" />
                     <span>SNAPSHOT</span>
                   </button>
+                  {files.length === 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeQueueItem(0)}
+                      className="px-2.5 py-1.5 bg-black hover:bg-red-950/60 border border-zinc-700 hover:border-red-500/60 rounded-lg text-[11px] font-mono font-bold text-zinc-400 hover:text-red-400 cursor-pointer transition-colors"
+                    >
+                      REMOVE
+                    </button>
+                  )}
                 </div>
               </div>
 
